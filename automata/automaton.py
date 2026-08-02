@@ -55,7 +55,7 @@ class Automaton:
             self.output[simulation_input]["state"] = self.current_state.name
             return self.current_state.name, self.current_state.output if self.current_state.output is not None else None
         elif self.type == "MEALY":
-            self.output[simulation_input] = self.current_state.name
+            self.output[simulation_input]["state"] = self.current_state.name
             return self.current_state.name
 
     def add_state(self, name, state_id=None, is_final=False, output=None):

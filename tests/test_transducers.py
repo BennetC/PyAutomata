@@ -21,7 +21,25 @@ class TestTransducerSimulationIsolation(unittest.TestCase):
         mealy.add_transition("start", "target", "a", output="result")
 
         self.assertEqual("target", mealy.process_input("a"))
+        first_record = mealy.output["a"]
         self.assertEqual("target", mealy.process_input("a"))
+        self.assertIsNot(first_record, mealy.output["a"])
+        self.assertEqual(
+            {"output": ["result"], "state": "target"}, first_record)
+        self.assertEqual(first_record, mealy.output["a"])
+
+    def test_successful_mealy_preserves_ordered_output_history(self):
+        mealy = MEALY()
+        mealy.add_state("start")
+        mealy.add_state("middle")
+        mealy.add_state("target")
+        mealy.add_transition("start", "middle", "a", output="first")
+        mealy.add_transition("middle", "target", "b", output="second")
+
+        self.assertEqual("target", mealy.process_input("ab"))
+        self.assertEqual(
+            {"output": ["first", "second"], "state": "target"},
+            mealy.output["ab"])
 
     def test_missing_partial_mealy_transition_rejects_cleanly(self):
         mealy = MEALY(allow_partial=True)
