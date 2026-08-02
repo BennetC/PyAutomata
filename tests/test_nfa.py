@@ -1,0 +1,55 @@
+import unittest
+
+from automata.automata_classes import NFA
+
+
+class TestNFA(unittest.TestCase):
+    def test_transitive_cyclic_epsilon_closure_accepts_empty_input(self):
+        nfa = NFA()
+        nfa.add_state("start")
+        nfa.add_state("middle")
+        nfa.add_state("accept", is_final=True)
+        nfa.add_epsilon_transition("start", "middle")
+        nfa.add_epsilon_transition("middle", "accept")
+        nfa.add_epsilon_transition("accept", "start")
+
+        self.assertTrue(nfa.process_input(""))
+        self.assertNotIn("", nfa.alphabet)
+
+    def test_epsilon_transitions_apply_before_and_after_symbol(self):
+        nfa = NFA()
+        nfa.add_state("start")
+        nfa.add_state("before")
+        nfa.add_state("after")
+        nfa.add_state("accept", is_final=True)
+        nfa.add_epsilon_transition("start", "before")
+        nfa.add_transition("before", "after", "a")
+        nfa.add_epsilon_transition("after", "accept")
+
+        self.assertTrue(nfa.process_input("a"))
+
+    def test_rejects_when_no_accepting_path_exists(self):
+        nfa = NFA()
+        nfa.add_state("start")
+        nfa.add_state("reachable")
+        nfa.add_state("accept", is_final=True)
+        nfa.add_epsilon_transition("start", "reachable")
+        nfa.add_transition("reachable", "reachable", "a")
+
+        self.assertFalse(nfa.process_input("a"))
+        self.assertFalse(nfa.process_input("b"))
+
+    def test_ordinary_nondeterminism_accepts_if_any_branch_accepts(self):
+        nfa = NFA()
+        nfa.add_state("start")
+        nfa.add_state("reject")
+        nfa.add_state("accept", is_final=True)
+        nfa.add_transition("start", "reject", "a")
+        nfa.add_transition("start", "accept", "a")
+
+        self.assertTrue(nfa.process_input("a"))
+        self.assertFalse(nfa.process_input("aa"))
+
+
+if __name__ == "__main__":
+    unittest.main()

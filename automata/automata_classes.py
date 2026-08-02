@@ -81,9 +81,8 @@ class NFA(Automaton):
         """
         source_state, target_state = self._get_source_and_target(by, source, target)
 
-        transition = Transition([""], source_state, target_state)
+        transition = Transition("", source_state, target_state)
 
-        # Epsilon transitions are stored separately for efficient closure calculation
         if "" not in source_state.transitions:
             source_state.transitions[""] = []
         source_state.transitions[""].append(transition)
@@ -97,7 +96,12 @@ class NFA(Automaton):
 
         while stack:
             current_state = stack.pop()
-            for epsilon_state in current_state.epsilon_transitions:
+            epsilon_transitions = current_state.transitions.get("", [])
+            if not isinstance(epsilon_transitions, list):
+                epsilon_transitions = [epsilon_transitions]
+
+            for transition in epsilon_transitions:
+                epsilon_state = transition.target
                 if epsilon_state not in closure:
                     closure.add(epsilon_state)
                     stack.append(epsilon_state)
@@ -120,17 +124,8 @@ class NFA(Automaton):
             bool: True if the string is accepted, False otherwise.
         """
 
-        # Check if the NFA has any epsilon transitions
-        has_epsilon_transitions = any(
-            any(transition.symbol == '' for transitions in state.transitions.values()
-                for transition in (transitions if isinstance(transitions, list) else [transitions]))
-            for state in self.states.values()
-        )
-
-        # Start with the initial state and its epsilon closure if needed
-        self.current_states = {self.initial_state}
-        if has_epsilon_transitions:
-            self.current_states = self._epsilon_closure(self.initial_state)
+        # Start with the initial state and every state reachable without input.
+        self.current_states = self._epsilon_closure(self.initial_state)
 
         for symbol in simulation_input:
             if symbol not in self.alphabet:
@@ -153,14 +148,10 @@ class NFA(Automaton):
             if not next_states:
                 return False
 
-            # Update current states, including epsilon closures if needed
-            self.current_states = next_states
-            if has_epsilon_transitions:
-                epsilon_closure_states = set()
-                for state in next_states:
-                    closure_states = self._epsilon_closure(state)
-                    epsilon_closure_states.update(closure_states)
-                self.current_states = epsilon_closure_states
+            # Include every state reachable without input after consuming the symbol.
+            self.current_states = set()
+            for state in next_states:
+                self.current_states.update(self._epsilon_closure(state))
 
 
         # After processing input, check for acceptance
