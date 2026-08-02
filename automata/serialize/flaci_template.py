@@ -19,7 +19,8 @@ def flaci_template(automaton):
             "Name": state.name,
             "x": state.x,
             "y": state.y,
-            "Final": state.is_final,
+            "Final": (False if automaton.type in ["MOORE", "MEALY"]
+                      else state.is_final),
             "Radius": state.radius,
             "Transitions": transition_list(state, automaton.type),
             "Start": state == automaton.initial_state,
