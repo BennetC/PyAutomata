@@ -168,17 +168,24 @@ def flaci_to_python_template(flaci_json):
             f'{class_name}.set_initial_state("{start_states[0]["ID"]}", By.ID)\n')
 
     if automaton_type == "NEA":
-        import_type = "from automata.nfa import NFA"
+        import_type = "from automata.automata_classes import NFA"
     elif automaton_type == "TM":
         import_type = "from automata.automata_classes import Turing"
     else:
         import_type = f"from automata.automata_classes import {automaton_types.get(automaton_type, automaton_type)}"
 
+    if automaton_type == "NEA":
+        constructor = f'NFA("{name}", "{description}")'
+    else:
+        constructor = (
+            f'{automaton_types.get(automaton_type)}('
+            f'"{name}", "{description}", {allow_partial})')
+
     return (
         f"""{import_type}
 from automata.state import By\n
 
-{class_name} = {automaton_types.get(automaton_type)}("{name}", "{description}", {allow_partial})\n
+{class_name} = {constructor}\n
 
 {class_name}.alphabet = {set(alphabet)}\n
 {class_name}.stack_alphabet = {set(stack_alphabet)}\n

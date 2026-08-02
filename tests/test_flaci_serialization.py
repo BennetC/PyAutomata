@@ -29,6 +29,25 @@ class TestFlaciStateSerialization(unittest.TestCase):
         exec(source, namespace)
         return namespace["DEA"]
 
+    @staticmethod
+    def _generated_nfa(states):
+        payload = {
+            "name": "generated nfa",
+            "description": "ordinary transitions",
+            "type": "NEA",
+            "automaton": {
+                "Alphabet": ["a"],
+                "StackAlphabet": ["|"],
+                "States": states,
+                "allowPartial": True,
+            },
+        }
+        with patch("builtins.open", mock_open(read_data=json.dumps(payload))):
+            source = flaci_to_python_template("automaton.json")
+        namespace = {}
+        exec(source, namespace)
+        return namespace["NEA"]
+
     def test_moore_states_are_non_final_and_preserve_output(self):
         moore = MOORE(allow_partial=True)
         moore.add_state("start", output="zero")
@@ -113,6 +132,50 @@ class TestFlaciStateSerialization(unittest.TestCase):
         dfa = self._generated_dfa(states)
 
         self.assertEqual("first", dfa.initial_state.name)
+
+    def test_generated_nfa_executes_nondeterministic_symbol_branches(self):
+        states = [
+            {
+                "ID": 1, "Name": "unused", "Final": False,
+                "Start": False, "Transitions": [],
+            },
+            {
+                "ID": 2, "Name": "start", "Final": False,
+                "Start": True,
+                "Transitions": [
+                    {
+                        "Source": 2, "Target": 3, "Labels": ["a"],
+                        "x": 1, "y": 2,
+                    },
+                    {
+                        "Source": 2, "Target": 4, "Labels": ["a"],
+                        "x": 3, "y": 4,
+                    },
+                ],
+            },
+            {
+                "ID": 3, "Name": "reject", "Final": False,
+                "Start": False, "Transitions": [],
+            },
+            {
+                "ID": 4, "Name": "accept", "Final": True,
+                "Start": False, "Transitions": [],
+            },
+        ]
+
+        nfa = self._generated_nfa(states)
+        transitions = nfa.states["start"].transitions["a"]
+
+        self.assertEqual("start", nfa.initial_state.name)
+        self.assertEqual({"a"}, nfa.alphabet)
+        self.assertTrue(nfa.states["accept"].is_final)
+        self.assertEqual(
+            ["reject", "accept"],
+            [transition.target.name for transition in transitions])
+        self.assertEqual(
+            [(1, 2), (3, 4)],
+            [(transition.x, transition.y) for transition in transitions])
+        self.assertTrue(nfa.process_input("a"))
 
 
 if __name__ == "__main__":
