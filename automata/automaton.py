@@ -23,6 +23,7 @@ class Automaton:
 
     def process_input(self, simulation_input):
         print(f"Processing input '{simulation_input}' on automaton '{self.name}'")
+        self.current_state = self.initial_state
         if self.type not in ["MOORE", "MEALY"]:
             self.output[simulation_input] = {}
             self.output[simulation_input]["output"] = ""

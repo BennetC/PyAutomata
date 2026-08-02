@@ -1,0 +1,28 @@
+import unittest
+
+from automata.automata_classes import MEALY, MOORE
+
+
+class TestTransducerSimulationIsolation(unittest.TestCase):
+    def test_repeated_moore_input_starts_from_initial_state(self):
+        moore = MOORE()
+        moore.add_state("start", output="before")
+        moore.add_state("target", output="after")
+        moore.add_transition("start", "target", "a")
+
+        expected = ("target", "after")
+        self.assertEqual(expected, moore.process_input("a"))
+        self.assertEqual(expected, moore.process_input("a"))
+
+    def test_repeated_mealy_input_starts_from_initial_state(self):
+        mealy = MEALY()
+        mealy.add_state("start")
+        mealy.add_state("target")
+        mealy.add_transition("start", "target", "a", output="result")
+
+        self.assertEqual("target", mealy.process_input("a"))
+        self.assertEqual("target", mealy.process_input("a"))
+
+
+if __name__ == "__main__":
+    unittest.main()

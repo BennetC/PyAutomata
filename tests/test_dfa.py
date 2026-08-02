@@ -35,6 +35,23 @@ class TestDFAValidation(unittest.TestCase):
 
         self.assertFalse(dfa.process_input("aa"))
 
+    def test_repeated_input_starts_from_configured_initial_state(self):
+        dfa = DFA()
+        dfa.add_state("unused")
+        dfa.add_state("start")
+        dfa.add_state("final", is_final=True)
+        dfa.set_initial_state("start")
+        dfa.add_transition("start", "final", "a")
+
+        self.assertTrue(dfa.process_input("a"))
+        self.assertTrue(dfa.process_input("a"))
+
+    def test_invalid_input_does_not_poison_next_run(self):
+        dfa = self._incomplete_dfa(allow_partial=True)
+
+        self.assertFalse(dfa.process_input("ab"))
+        self.assertTrue(dfa.process_input("a"))
+
 
 if __name__ == "__main__":
     unittest.main()
