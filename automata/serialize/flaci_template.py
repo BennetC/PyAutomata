@@ -142,6 +142,7 @@ def flaci_to_python_template(flaci_json):
     class_name = automaton_type
     states_string = ""
     transition_string = ""
+    initial_state_string = ""
 
     for state in states:
         states_string += f'{class_name}.add_state("{state["Name"]}", "{(state["ID"])}", {state.get("Final", False)}, "{state.get("Output", "")}")\n'
@@ -161,6 +162,11 @@ def flaci_to_python_template(flaci_json):
                                       f'{transition["Labels"]}, "{transition.get("Output", "")}", {transition["x"]}, '
                                       f'{transition["y"]}, By.ID)\n')
 
+    start_states = [state for state in states if state.get("Start", False)]
+    if len(start_states) == 1:
+        initial_state_string = (
+            f'{class_name}.set_initial_state("{start_states[0]["ID"]}", By.ID)\n')
+
     if automaton_type == "NEA":
         import_type = "from automata.nfa import NFA"
     elif automaton_type == "TM":
@@ -178,6 +184,8 @@ from automata.state import By\n
 {class_name}.stack_alphabet = {set(stack_alphabet)}\n
 
 {states_string}
+
+{initial_state_string}
 
 {transition_string}
 """
