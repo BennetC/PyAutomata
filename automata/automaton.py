@@ -163,6 +163,9 @@ class Automaton:
         self.current_state = self.initial_state
 
     def check_automaton(self):
+        if self.allow_partial:
+            return True
+
         incomplete_states = {}
         for state in self.states.values():
             missing = self.alphabet - state.used_symbols
