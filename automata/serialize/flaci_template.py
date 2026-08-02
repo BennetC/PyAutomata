@@ -157,6 +157,15 @@ def flaci_to_python_template(flaci_json):
                     transition_string += (f'{class_name}.add_transition("{transition["Source"]}", "{transition["Target"]}", '
                                           f'"{label[0]}", "{label[1]}", "{label[2]}", By.ID)\n')
 
+            elif automaton_type == "MEALY":
+                for label in transition["Labels"]:
+                    transition_string += (
+                        f'{class_name}.add_transition('
+                        f'"{transition["Source"]}", "{transition["Target"]}", '
+                        f'{json.dumps(str(label[0]))}, '
+                        f'{json.dumps(str(label[1]))}, '
+                        f'{transition["x"]}, {transition["y"]}, By.ID)\n')
+
             else:
                 transition_string += (f'{class_name}.add_transition("{transition["Source"]}", "{transition["Target"]}", '
                                       f'{transition["Labels"]}, "{transition.get("Output", "")}", {transition["x"]}, '

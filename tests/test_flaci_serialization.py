@@ -48,6 +48,25 @@ class TestFlaciStateSerialization(unittest.TestCase):
         exec(source, namespace)
         return namespace["NEA"]
 
+    @staticmethod
+    def _generated_mealy(states):
+        payload = {
+            "name": "generated mealy",
+            "description": "label pairs",
+            "type": "MEALY",
+            "automaton": {
+                "Alphabet": ["a", "b", "c"],
+                "StackAlphabet": ["|", "one", "two", "three"],
+                "States": states,
+                "allowPartial": True,
+            },
+        }
+        with patch("builtins.open", mock_open(read_data=json.dumps(payload))):
+            source = flaci_to_python_template("automaton.json")
+        namespace = {}
+        exec(source, namespace)
+        return namespace["MEALY"]
+
     def test_moore_states_are_non_final_and_preserve_output(self):
         moore = MOORE(allow_partial=True)
         moore.add_state("start", output="zero")
@@ -176,6 +195,57 @@ class TestFlaciStateSerialization(unittest.TestCase):
             [(1, 2), (3, 4)],
             [(transition.x, transition.y) for transition in transitions])
         self.assertTrue(nfa.process_input("a"))
+
+    def test_generated_mealy_decodes_single_and_grouped_label_pairs(self):
+        states = [
+            {
+                "ID": 1, "Name": "unused", "Final": False,
+                "Start": False, "Transitions": [],
+            },
+            {
+                "ID": 2, "Name": "start", "Final": False,
+                "Start": True,
+                "Transitions": [
+                    {
+                        "Source": 2, "Target": 3,
+                        "Labels": [["a", "one"]], "x": 1, "y": 2,
+                    },
+                    {
+                        "Source": 2, "Target": 4,
+                        "Labels": [["b", "two"], ["c", "three"]],
+                        "x": 3, "y": 4,
+                    },
+                ],
+            },
+            {
+                "ID": 3, "Name": "single", "Final": False,
+                "Start": False, "Transitions": [],
+            },
+            {
+                "ID": 4, "Name": "grouped", "Final": False,
+                "Start": False, "Transitions": [],
+            },
+        ]
+
+        mealy = self._generated_mealy(states)
+
+        self.assertEqual("start", mealy.initial_state.name)
+        self.assertEqual(
+            ("single", "one", 1, 2),
+            (mealy.states["start"].transitions["a"].target.name,
+             mealy.states["start"].transitions["a"].output,
+             mealy.states["start"].transitions["a"].x,
+             mealy.states["start"].transitions["a"].y))
+        self.assertEqual(
+            [("b", "two"), ("c", "three")],
+            [(symbol, mealy.states["start"].transitions[symbol].output)
+             for symbol in ("b", "c")])
+        self.assertEqual("single", mealy.process_input("a"))
+        self.assertEqual(
+            {"output": ["one"], "state": "single"}, mealy.output["a"])
+        self.assertEqual("grouped", mealy.process_input("b"))
+        self.assertEqual(
+            {"output": ["two"], "state": "grouped"}, mealy.output["b"])
 
 
 if __name__ == "__main__":
