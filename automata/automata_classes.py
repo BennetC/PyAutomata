@@ -191,7 +191,7 @@ class DPDA(Automaton):
             self.initial_stack: List[str] = ['|']  # Initialize with a bottom marker
         else:
             self.initial_stack: List[str] = initial_stack
-        self.stack: List[str] = self.initial_stack
+        self.stack: List[str] = self.initial_stack.copy()
         self.stack_alphabet: Set[str] = set(self.initial_stack)  # Initialize with a bottom marker
         self.require_empty_stack = require_empty_stack
 
@@ -330,7 +330,7 @@ class DPDA(Automaton):
             require_empty_stack: Override default empty stack requirement
         """
 
-        self.stack = self.initial_stack  # Reset stack to the initial state
+        self.stack = self.initial_stack.copy()  # Reset stack to the initial state
         self.current_state = self.initial_state  # Reset to the initial state
         input_pos = 0  # Track position in the input string
 
