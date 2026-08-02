@@ -23,6 +23,18 @@ class TestTransducerSimulationIsolation(unittest.TestCase):
         self.assertEqual("target", mealy.process_input("a"))
         self.assertEqual("target", mealy.process_input("a"))
 
+    def test_missing_partial_mealy_transition_rejects_cleanly(self):
+        mealy = MEALY(allow_partial=True)
+        mealy.add_state("start")
+        mealy.add_state("target")
+        mealy.add_transition("start", "target", "a", output="result")
+        mealy.add_transition("target", "target", "b", output="other")
+
+        self.assertFalse(mealy.process_input("b"))
+        self.assertIs(mealy.initial_state, mealy.current_state)
+        self.assertEqual([], mealy.output["b"]["output"])
+        self.assertEqual("target", mealy.process_input("a"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -38,11 +38,11 @@ class Automaton:
             if symbol not in self.alphabet:
                 return False
             transition = self.current_state.transitions.get(symbol)
+            if not transition:
+                return False
             if self.type == "MEALY":
                 if transition.output:
                     self.output[simulation_input]["output"].append(transition.output)
-            if not transition:
-                return False
             self.current_state = transition.target
 
         if self.type == 'DFA':
