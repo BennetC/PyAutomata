@@ -15,9 +15,9 @@ class TestTuringResultContract(unittest.TestCase):
         rejecting = self._machine()
 
         accepted, accepted_tape, accepted_steps = accepting.process_input(
-            "", return_steps=True)
+            "", max_iterations=0, return_steps=True)
         rejected, rejected_tape, rejected_steps = rejecting.process_input(
-            "", return_steps=True)
+            "", max_iterations=0, return_steps=True)
 
         self.assertEqual((True, ["|", "|"], 0),
                          (accepted, accepted_tape, accepted_steps))
@@ -35,16 +35,29 @@ class TestTuringResultContract(unittest.TestCase):
         self.assertEqual(["|", "x", "|"], tape)
         self.assertEqual(1, steps)
 
-    def test_iteration_limit_uses_requested_arity_and_step_count(self):
+    def test_zero_iteration_limit_executes_no_available_transition(self):
         machine = self._machine()
-        machine.add_transition("start", "start", "a", "a", "N")
+        machine.add_state("next")
+        machine.add_transition("start", "next", "a", "x", "N")
+        machine.add_transition("next", "next", "x", "y", "N")
 
         without_steps = machine.process_input("a", max_iterations=0)
         with_steps = machine.process_input(
             "a", max_iterations=0, return_steps=True)
 
         self.assertEqual(2, len(without_steps))
-        self.assertEqual((False, ["|", "a", "|"], 1), with_steps)
+        self.assertEqual((False, ["|", "a", "|"], 0), with_steps)
+
+    def test_one_iteration_limit_executes_exactly_one_transition(self):
+        machine = self._machine()
+        machine.add_state("next")
+        machine.add_transition("start", "next", "a", "x", "N")
+        machine.add_transition("next", "next", "x", "y", "N")
+
+        result = machine.process_input(
+            "a", max_iterations=1, return_steps=True)
+
+        self.assertEqual((False, ["|", "x", "|"], 1), result)
 
     def test_normal_result_supports_exact_two_value_unpacking(self):
         machine = self._machine()

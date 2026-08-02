@@ -621,16 +621,16 @@ class Turing(Automaton):
 
         iteration = 0
         while True:
-            if iteration > max_iterations:
-                if return_steps:
-                    return False, self.tape, iteration
-                return False, self.tape
             tape_symbol = self.tape[self.head_position]
             transition = self.current_state.transitions.get(tape_symbol)
             if not transition:
                 if return_steps:
                     return self.current_state.is_final, self.tape, iteration
                 return self.current_state.is_final, self.tape
+            if iteration >= max_iterations:
+                if return_steps:
+                    return False, self.tape, iteration
+                return False, self.tape
 
             self.tape[self.head_position] = transition.tape_write
             self.head_position += 1 if transition.move == 'R' else -1 if transition.move == 'L' else 0
