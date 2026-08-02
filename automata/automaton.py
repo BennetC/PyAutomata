@@ -135,9 +135,11 @@ class Automaton:
             if self.type == "MEALY":
                 if output not in self.stack_alphabet:
                     self.stack_alphabet.add(output)
-                transition = MealyTransition(symbols, source_state, target_state, output)
+                transition = MealyTransition(
+                    symbols, source_state, target_state, output, x=x, y=y)
             else:
-                transition = Transition(symbols, source_state, target_state)
+                transition = Transition(
+                    symbols, source_state, target_state, x=x, y=y)
 
             # For NFAs, store multiple transitions
             if self.type == "NFA":
