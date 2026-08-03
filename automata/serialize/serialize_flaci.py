@@ -318,8 +318,11 @@ def _validated_document(document):
         mode, mode_present = _canonical_field(
             document, body, "AcceptanceMode", None)
         if mode_present:
-            if (not isinstance(mode, str)
-                    or mode not in {item.value for item in AcceptanceMode}):
+            if not isinstance(mode, str):
+                _fail("AcceptanceMode is invalid")
+            try:
+                mode = AcceptanceMode(mode).value
+            except ValueError:
                 _fail("AcceptanceMode is invalid")
         config.update(initial_stack=list(initial), bottom_marker=marker)
         if mode_present:

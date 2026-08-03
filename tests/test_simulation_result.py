@@ -235,11 +235,43 @@ class TestSimulationResult(unittest.TestCase):
         self.assertEqual(1, multitape.process_input("a").consumed)
 
     def test_acceptance_mode_values_are_stable(self):
-        self.assertEqual("final_state", AcceptanceMode.FINAL_STATE.value)
-        self.assertEqual("empty_stack", AcceptanceMode.EMPTY_STACK.value)
         self.assertEqual(
-            "final_state_and_empty_stack",
-            AcceptanceMode.FINAL_STATE_AND_EMPTY_STACK.value)
+            {"FINAL_STATE": AcceptanceMode.FINAL_STATE,
+             "EMPTY_STACK": AcceptanceMode.EMPTY_STACK,
+             "BOTH": AcceptanceMode.BOTH},
+            AcceptanceMode.__members__)
+        self.assertEqual(
+            [AcceptanceMode.FINAL_STATE, AcceptanceMode.EMPTY_STACK,
+             AcceptanceMode.BOTH], list(AcceptanceMode))
+        self.assertEqual(
+            ["final_state", "empty_stack", "both"],
+            [mode.value for mode in AcceptanceMode])
+        self.assertIs(
+            AcceptanceMode.BOTH,
+            AcceptanceMode("final_state_and_empty_stack"))
+        self.assertNotIn("FINAL_STATE_AND_EMPTY_STACK", AcceptanceMode.__members__)
+
+    def test_acceptance_mode_rejects_non_string_equality_spoofs_typedly(self):
+        class LegacyEqualitySpoof:
+            def __eq__(self, other):
+                return other == "final_state_and_empty_stack"
+
+        spoof = LegacyEqualitySpoof()
+        with self.assertRaises(ValueError):
+            AcceptanceMode(spoof)
+        for machine_type in (DPDA, NPDA, MultiStackPDA):
+            with self.subTest(machine=machine_type.__name__, phase="constructor"), self.assertRaises(TransitionValidationError):
+                machine_type(acceptance_mode=spoof)
+
+            machine = machine_type()
+            machine.add_state("start", is_final=True)
+            prior = machine.process_input("")
+            prior_mirror = machine.simulation_result
+            with self.subTest(machine=machine_type.__name__, phase="process"), self.assertRaises(TransitionValidationError):
+                machine.process_input("", acceptance_mode=spoof)
+            self.assertIs(prior, machine.last_result)
+            self.assertIs(prior_mirror, machine.simulation_result)
+            self.assertIs(machine.initial_state, machine.current_state)
 
     def test_ten_variant_fresh_equal_result_and_mirror_matrix(self):
         for machine in self._ten_variants():

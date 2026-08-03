@@ -180,7 +180,7 @@ class TestFlaciSerialization(unittest.TestCase):
                         None, loaded.require_empty_stack))
                 loaded.require_empty_stack = True
                 self.assertEqual(
-                    AcceptanceMode.FINAL_STATE_AND_EMPTY_STACK,
+                    AcceptanceMode.BOTH,
                     loaded._resolve_acceptance_mode(
                         None, loaded.require_empty_stack))
             else:
@@ -298,6 +298,17 @@ class TestFlaciSerialization(unittest.TestCase):
         for value in (None, "", 1, "BAD"):
             payload = copy.deepcopy(tm); payload["automaton"]["BlankSymbol"] = value; invalid.append(payload)
         for payload in invalid: self.assert_invalid(payload)
+
+    def test_legacy_acceptance_mode_loads_and_reexports_canonically(self):
+        machine = NPDA(acceptance_mode=AcceptanceMode.BOTH)
+        machine.add_state("s", is_final=True)
+        payload = to_flaci_dict(machine)
+        self.assertEqual("both", payload["automaton"]["AcceptanceMode"])
+        payload["automaton"]["AcceptanceMode"] = "final_state_and_empty_stack"
+        loaded = automaton_from_flaci(payload)
+        self.assertIs(AcceptanceMode.BOTH, loaded.acceptance_mode)
+        self.assertEqual(
+            "both", to_flaci_dict(loaded)["automaton"]["AcceptanceMode"])
 
     def test_prevalidation_precedes_constructor_and_constructor_is_wrapped(self):
         invalid = to_flaci_dict(machines()[0]); invalid["automaton"]["States"] = []

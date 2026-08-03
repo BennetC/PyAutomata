@@ -136,6 +136,7 @@ assert callable(module.build_automaton) and callable(module.main)
             "MEALY", "DPDA", "NPDA", "MultiStackPDA", "Turing",
             "MultiTapeTuring", "SimulationResult", "last_result", "immutable",
             "multicharacter", "n + 1", "exactly `n`", "AcceptanceMode",
+            "AcceptanceMode.BOTH",
             "bottom marker", "max_configurations", "max_iterations",
             "subset_construction", "single-character", "to_flaci_dict",
             "automaton_from_flaci", "export_to_flaci(automaton, path)",
@@ -170,6 +171,8 @@ assert callable(module.build_automaton) and callable(module.main)
         )
         for phrase in required:
             self.assertIn(phrase, normalized_readme)
+        self.assertNotIn("FINAL_STATE_AND_EMPTY_STACK", readme)
+        self.assertNotIn("final_state_and_empty_stack", readme)
         self.assertNotRegex(readme, r"automata\.(?:automata_classes|state|transition)")
         self.assertNotRegex(readme, re.compile(
             r"PyPI|pip install PyAutomata|coming soon|visuali[sz]|CONTRIBUTING|LICENSE|"

@@ -104,7 +104,7 @@ empty. Legacy `require_empty_stack=False` maps to final-state acceptance and
 `True` maps to final-state-and-empty-stack acceptance unless an explicit mode
 is supplied.
 Acceptance is configured with `AcceptanceMode.FINAL_STATE`,
-`EMPTY_STACK`, or `FINAL_STATE_AND_EMPTY_STACK`; a bottom marker by itself is
+`AcceptanceMode.EMPTY_STACK`, or `AcceptanceMode.BOTH`; a bottom marker by itself is
 logically empty. DPDA rejects overlapping deterministic choices. NPDA explores
 independent configurations and can bound them with `max_configurations`.
 DPDA rejects overlapping consuming/epsilon guards and terminates repeated

@@ -140,7 +140,7 @@ class TestDPDA(unittest.TestCase):
         self.assertTrue(dpda.process_input(
             "", acceptance_mode=AcceptanceMode.EMPTY_STACK))
         self.assertFalse(dpda.process_input(
-            "", acceptance_mode=AcceptanceMode.FINAL_STATE_AND_EMPTY_STACK))
+            "", acceptance_mode=AcceptanceMode.BOTH))
         self.assertFalse(dpda.process_input("", require_empty_stack=False))
         self.assertFalse(dpda.process_input("", require_empty_stack=True))
 
@@ -149,6 +149,20 @@ class TestDPDA(unittest.TestCase):
             acceptance_mode=AcceptanceMode.EMPTY_STACK)
         explicit.add_state("start")
         self.assertTrue(explicit.process_input("", require_empty_stack=True))
+
+    def test_all_modes_on_marker_only_final_and_nonfinal_states(self):
+        for is_final, expected in (
+                (False, {AcceptanceMode.FINAL_STATE: False,
+                         AcceptanceMode.EMPTY_STACK: True,
+                         AcceptanceMode.BOTH: False}),
+                (True, {AcceptanceMode.FINAL_STATE: True,
+                        AcceptanceMode.EMPTY_STACK: True,
+                        AcceptanceMode.BOTH: True})):
+            machine = DPDA(initial_stack=["Z"], bottom_marker="Z")
+            machine.add_state("start", is_final=is_final)
+            for mode, accepted in expected.items():
+                with self.subTest(is_final=is_final, mode=mode):
+                    self.assertEqual(accepted, bool(machine.process_input("", acceptance_mode=mode)))
 
     def test_only_empty_or_marker_only_stack_is_logically_empty(self):
         without_marker = DPDA(initial_stack=["A", "B"])

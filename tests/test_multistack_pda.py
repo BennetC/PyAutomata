@@ -80,7 +80,7 @@ class TestDeterministicMultiStackPDA(unittest.TestCase):
         self.assertTrue(machine.process_input(
             "", acceptance_mode=AcceptanceMode.EMPTY_STACK))
         self.assertFalse(machine.process_input(
-            "", acceptance_mode=AcceptanceMode.FINAL_STATE_AND_EMPTY_STACK))
+            "", acceptance_mode=AcceptanceMode.BOTH))
 
         legacy = MultiStackPDA(require_empty_stack=True)
         legacy.add_state("final", is_final=True)
@@ -91,6 +91,22 @@ class TestDeterministicMultiStackPDA(unittest.TestCase):
             acceptance_mode=AcceptanceMode.EMPTY_STACK)
         explicit.add_state("start")
         self.assertTrue(explicit.process_input("", require_empty_stack=False))
+
+    def test_all_modes_on_marker_only_final_and_nonfinal_states(self):
+        for is_final, expected in (
+                (False, {AcceptanceMode.FINAL_STATE: False,
+                         AcceptanceMode.EMPTY_STACK: True,
+                         AcceptanceMode.BOTH: False}),
+                (True, {AcceptanceMode.FINAL_STATE: True,
+                        AcceptanceMode.EMPTY_STACK: True,
+                        AcceptanceMode.BOTH: True})):
+            machine = MultiStackPDA(
+                2, initial_stacks=[["A"], ["B"]],
+                bottom_markers=["A", "B"])
+            machine.add_state("start", is_final=is_final)
+            for mode, accepted in expected.items():
+                with self.subTest(is_final=is_final, mode=mode):
+                    self.assertEqual(accepted, bool(machine.process_input("", acceptance_mode=mode)))
 
     def test_all_stacks_must_be_logically_empty(self):
         machine = MultiStackPDA(
@@ -472,7 +488,7 @@ class TestDeterministicMultiStackPDA(unittest.TestCase):
         self.assertTrue(machine.process_input(
             "", acceptance_mode=AcceptanceMode.EMPTY_STACK))
         self.assertFalse(machine.process_input(
-            "", acceptance_mode=AcceptanceMode.FINAL_STATE_AND_EMPTY_STACK))
+            "", acceptance_mode=AcceptanceMode.BOTH))
 
         nonempty = MultiStackPDA(
             deterministic=False, initial_stacks=[[], ["X"]],
@@ -691,7 +707,7 @@ class TestDeterministicMultiStackPDA(unittest.TestCase):
 
         combined = MultiStackPDA(
             deterministic=False,
-            acceptance_mode=AcceptanceMode.FINAL_STATE_AND_EMPTY_STACK,
+            acceptance_mode=AcceptanceMode.BOTH,
             bottom_markers=["|", "|"])
         combined.add_state("start")
         combined.add_state("accept", is_final=True)

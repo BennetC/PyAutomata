@@ -9,7 +9,14 @@ from automata.errors import InputValidationError, TransitionValidationError
 class AcceptanceMode(str, Enum):
     FINAL_STATE = "final_state"
     EMPTY_STACK = "empty_stack"
-    FINAL_STATE_AND_EMPTY_STACK = "final_state_and_empty_stack"
+    BOTH = "both"
+
+    @classmethod
+    def _missing_(cls, value):
+        if (isinstance(value, str)
+                and value == "final_state_and_empty_stack"):
+            return cls.BOTH
+        return None
 
 
 def normalize_finite_input(simulation_input):

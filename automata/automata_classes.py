@@ -267,7 +267,7 @@ class DPDA(Automaton):
         self._acceptance_mode_explicit = acceptance_mode is not None
         self.acceptance_mode = self._coerce_acceptance_mode(
             acceptance_mode if acceptance_mode is not None else
-            (AcceptanceMode.FINAL_STATE_AND_EMPTY_STACK
+            (AcceptanceMode.BOTH
              if require_empty_stack else AcceptanceMode.FINAL_STATE))
 
     @staticmethod
@@ -491,7 +491,7 @@ class DPDA(Automaton):
         if self._acceptance_mode_explicit:
             return self.acceptance_mode
         if require_empty_stack is not None:
-            return (AcceptanceMode.FINAL_STATE_AND_EMPTY_STACK
+            return (AcceptanceMode.BOTH
                     if require_empty_stack else AcceptanceMode.FINAL_STATE)
         return self.acceptance_mode
 
@@ -603,7 +603,7 @@ class NPDA(Automaton):
         self._acceptance_mode_explicit = acceptance_mode is not None
         self.acceptance_mode = DPDA._coerce_acceptance_mode(
             acceptance_mode if acceptance_mode is not None else
-            (AcceptanceMode.FINAL_STATE_AND_EMPTY_STACK
+            (AcceptanceMode.BOTH
              if require_empty_stack else AcceptanceMode.FINAL_STATE))
         self.max_configurations = self._validate_configuration_limit(
             max_configurations)
@@ -736,7 +736,7 @@ class NPDA(Automaton):
         if self._acceptance_mode_explicit:
             return self.acceptance_mode
         if require_empty_stack is not None:
-            return (AcceptanceMode.FINAL_STATE_AND_EMPTY_STACK
+            return (AcceptanceMode.BOTH
                     if require_empty_stack else AcceptanceMode.FINAL_STATE)
         return self.acceptance_mode
 
@@ -1086,7 +1086,7 @@ class MultiStackPDA(Automaton):
         self._acceptance_mode_explicit = acceptance_mode is not None
         self.acceptance_mode = DPDA._coerce_acceptance_mode(
             acceptance_mode if acceptance_mode is not None else
-            (AcceptanceMode.FINAL_STATE_AND_EMPTY_STACK
+            (AcceptanceMode.BOTH
              if require_empty_stack else AcceptanceMode.FINAL_STATE))
         self.max_configurations = NPDA._validate_configuration_limit(
             max_configurations)
@@ -1262,7 +1262,7 @@ class MultiStackPDA(Automaton):
         if self._acceptance_mode_explicit:
             return self.acceptance_mode
         if require_empty_stack is not None:
-            return (AcceptanceMode.FINAL_STATE_AND_EMPTY_STACK
+            return (AcceptanceMode.BOTH
                     if require_empty_stack else AcceptanceMode.FINAL_STATE)
         return self.acceptance_mode
 
