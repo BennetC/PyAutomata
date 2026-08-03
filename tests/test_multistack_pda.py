@@ -7,7 +7,6 @@ from automata.errors import (
     DuplicateTransitionError,
     InputValidationError,
     TransitionValidationError,
-    UnsupportedOperationError,
 )
 from automata.simulation import AcceptanceMode, SimulationResult
 
@@ -352,14 +351,369 @@ class TestDeterministicMultiStackPDA(unittest.TestCase):
                 self.assertEqual({}, start.transitions)
                 self.assertEqual(before_alphabet, machine.stack_alphabet)
 
-    def test_nondeterministic_mode_is_explicitly_deferred(self):
+    def test_nondeterministic_overlapping_branches_and_exact_duplicate(self):
         machine = MultiStackPDA(deterministic=False)
         machine.add_state("start")
+        machine.add_state("dead")
+        machine.add_state("accept", is_final=True)
+        machine.add_transition("start", "dead", "a", {0: ("|", [])})
+        machine.add_transition("start", "accept", "a", {0: ("|", [])})
 
-        with self.assertRaises(UnsupportedOperationError):
-            machine.add_transition("start", "start", "", {})
-        with self.assertRaises(UnsupportedOperationError):
-            machine.process_input("")
+        result = machine.process_input("a")
+
+        self.assertTrue(result)
+        self.assertIsNone(result.state)
+        self.assertEqual(("accept",), result.states)
+        self.assertEqual(((), ("|",)), result.stacks)
+        self.assertEqual(1, result.steps)
+        before = list(machine.states["start"].transitions["a"])
+        with self.assertRaises(DuplicateTransitionError):
+            machine.add_transition(
+                "start", "dead", "a", {0: ("|", [])})
+        self.assertEqual(before, machine.states["start"].transitions["a"])
+
+    def test_nondeterministic_acceptance_is_dequeue_order_shortest_depth(self):
+        machine = MultiStackPDA(deterministic=False)
+        machine.add_state("start")
+        machine.add_state("middle")
+        machine.add_state("depth_one", is_final=True)
+        machine.add_state("depth_two", is_final=True)
+        machine.add_transition("start", "middle", "", {})
+        machine.add_transition("start", "depth_one", "", {})
+        machine.add_transition("middle", "depth_two", "", {})
+
+        result = machine.process_input("")
+
+        self.assertTrue(result)
+        self.assertEqual(("depth_one",), result.states)
+        self.assertEqual(1, result.steps)
+
+    def test_nondeterministic_epsilon_then_consuming_in_insertion_order(self):
+        machine = MultiStackPDA(deterministic=False)
+        machine.add_state("start")
+        machine.add_state("epsilon")
+        machine.add_state("accept", is_final=True)
+        machine.add_transition(
+            "start", "epsilon", "", {0: ("|", ["X"])})
+        machine.add_transition(
+            "epsilon", "accept", "a", {0: ("X", [])})
+
+        result = machine.process_input("a")
+
+        self.assertTrue(result)
+        self.assertEqual(2, result.steps)
+        self.assertEqual(((), ("|",)), result.stacks)
+
+    def test_nondeterministic_finite_cycle_exhausts_without_terminals(self):
+        machine = MultiStackPDA(deterministic=False)
+        machine.add_state("a")
+        machine.add_state("b")
+        machine.add_transition("a", "b", "", {})
+        machine.add_transition("b", "a", "", {})
+
+        result = machine.process_input("")
+
+        self.assertFalse(result)
+        self.assertEqual("exhausted", result.reason)
+        self.assertEqual((), result.states)
+        self.assertEqual(1, result.steps)
+
+    def test_nondeterministic_limit_saturates_and_drains_admitted_accept(self):
+        machine = MultiStackPDA(
+            deterministic=False, max_configurations=2)
+        machine.add_state("start")
+        machine.add_state("accept", is_final=True)
+        machine.add_state("overflow")
+        machine.add_transition("start", "accept", "", {})
+        machine.add_transition("start", "overflow", "", {})
+
+        result = machine.process_input("")
+
+        self.assertTrue(result)
+        self.assertEqual(("accept",), result.states)
+        self.assertEqual(1, result.steps)
+
+    def test_nondeterministic_stack_growth_hits_stable_limit(self):
+        machine = MultiStackPDA(
+            deterministic=False, max_configurations=4)
+        machine.add_state("loop")
+        machine.add_transition("loop", "loop", "", {0: (None, ["X"])})
+
+        result = machine.process_input("")
+
+        self.assertFalse(result)
+        self.assertEqual("configuration_limit", result.reason)
+        self.assertEqual(3, result.steps)
+        self.assertEqual(("loop",), result.states)
+
+    def test_nondeterministic_limit_one_initial_accept_and_successor_limit(self):
+        accepted = MultiStackPDA(
+            deterministic=False, max_configurations=1)
+        accepted.add_state("start", is_final=True)
+        result = accepted.process_input("")
+        self.assertTrue(result)
+        self.assertEqual(0, result.steps)
+
+        limited = MultiStackPDA(
+            deterministic=False, max_configurations=1)
+        limited.add_state("start")
+        limited.add_state("accept", is_final=True)
+        limited.add_transition("start", "accept", "", {})
+        result = limited.process_input("")
+        self.assertFalse(result)
+        self.assertEqual("configuration_limit", result.reason)
+        self.assertEqual(0, result.steps)
+        self.assertEqual(("start",), result.states)
+
+    def test_nondeterministic_all_acceptance_modes_require_every_stack(self):
+        machine = MultiStackPDA(
+            deterministic=False, initial_stacks=[[], []])
+        machine.add_state("start")
+        self.assertTrue(machine.process_input(
+            "", acceptance_mode=AcceptanceMode.EMPTY_STACK))
+        self.assertFalse(machine.process_input(
+            "", acceptance_mode=AcceptanceMode.FINAL_STATE_AND_EMPTY_STACK))
+
+        nonempty = MultiStackPDA(
+            deterministic=False, initial_stacks=[[], ["X"]],
+            bottom_markers=[None, "|"])
+        nonempty.add_state("start")
+        self.assertFalse(nonempty.process_input(
+            "", acceptance_mode=AcceptanceMode.EMPTY_STACK))
+
+    def test_nondeterministic_exhausted_states_are_sorted_dead_ends(self):
+        machine = MultiStackPDA(deterministic=False)
+        machine.add_state("start")
+        machine.add_state("zeta")
+        machine.add_state("alpha")
+        machine.add_transition("start", "zeta", "", {})
+        machine.add_transition("start", "alpha", "", {})
+
+        result = machine.process_input("")
+
+        self.assertFalse(result)
+        self.assertEqual("exhausted", result.reason)
+        self.assertEqual(("alpha", "zeta"), result.states)
+        self.assertIsNone(result.state)
+
+    def test_nondeterministic_per_call_limit_validation_preserves_result(self):
+        machine = MultiStackPDA(deterministic=False)
+        machine.add_state("start", is_final=True)
+        prior = machine.process_input("")
+        prior_output = dict(machine.output)
+        prior_mirror = dict(machine.simulation_result)
+
+        for invalid in (0, -1, True, 1.5, "2"):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(TransitionValidationError):
+                    machine.process_input("", max_configurations=invalid)
+                self.assertIs(prior, machine.last_result)
+                self.assertEqual(prior_output, machine.output)
+                self.assertEqual(prior_mirror, machine.simulation_result)
+                self.assertIs(machine.initial_state, machine.current_state)
+                self.assertEqual(machine.initial_stacks, machine.stacks)
+
+    def test_nondeterministic_branches_isolate_second_stack(self):
+        machine = MultiStackPDA(deterministic=False)
+        machine.add_state("start")
+        machine.add_state("shared")
+        machine.add_state("accept", is_final=True)
+        machine.add_transition(
+            "start", "shared", "a", {1: (None, ["A"])})
+        machine.add_transition(
+            "start", "shared", "a", {1: (None, ["B"])})
+        machine.add_transition(
+            "shared", "accept", "", {1: ("B", [])})
+
+        result = machine.process_input("a")
+
+        self.assertTrue(result)
+        self.assertEqual(("accept",), result.states)
+        self.assertEqual((("|",), ("|",)), result.stacks)
+        self.assertEqual(2, result.steps)
+
+    def test_nondeterministic_exact_convergence_deduplicates_under_bound(self):
+        machine = MultiStackPDA(
+            deterministic=False, max_configurations=5)
+        machine.add_state("start")
+        machine.add_state("left")
+        machine.add_state("right")
+        machine.add_state("merged")
+        machine.add_state("accept", is_final=True)
+        machine.add_transition("start", "left", "", {})
+        machine.add_transition("start", "right", "", {})
+        machine.add_transition("left", "merged", "", {})
+        machine.add_transition("right", "merged", "", {})
+        machine.add_transition("merged", "accept", "", {})
+
+        result = machine.process_input("")
+
+        self.assertTrue(result)
+        self.assertEqual("halted", result.reason)
+        self.assertEqual(3, result.steps)
+
+    def test_nondeterministic_consuming_then_epsilon_accepts(self):
+        machine = MultiStackPDA(deterministic=False)
+        machine.add_state("start")
+        machine.add_state("middle")
+        machine.add_state("accept", is_final=True)
+        machine.add_transition(
+            "start", "middle", "a", {0: ("|", ["X", "Y"])})
+        machine.add_transition(
+            "middle", "accept", "", {0: ("X", [])})
+
+        result = machine.process_input("a")
+
+        self.assertTrue(result)
+        self.assertEqual((("Y",), ("|",)), result.stacks)
+        self.assertEqual(2, result.steps)
+
+    def test_nondeterministic_tight_limit_prefers_epsilon_successor(self):
+        machine = MultiStackPDA(
+            deterministic=False, max_configurations=2)
+        machine.add_state("start")
+        machine.add_state("epsilon_accept", is_final=True)
+        machine.add_state("consume_accept", is_final=True)
+        machine.add_transition(
+            "start", "epsilon_accept", "", {0: (None, ["E"])})
+        machine.add_transition(
+            "start", "consume_accept", "a", {0: (None, ["C"])})
+
+        result = machine.process_input("a")
+
+        self.assertFalse(result)
+        self.assertEqual("configuration_limit", result.reason)
+        self.assertEqual(("epsilon_accept", "start"), result.states)
+        self.assertEqual((("|", "E"), ("|",)), result.stacks)
+
+    def test_nondeterministic_same_depth_accepts_use_insertion_order(self):
+        machine = MultiStackPDA(deterministic=False)
+        machine.add_state("start")
+        machine.add_state("first", is_final=True)
+        machine.add_state("second", is_final=True)
+        machine.add_transition(
+            "start", "first", "", {0: (None, ["F"])})
+        machine.add_transition(
+            "start", "second", "", {0: (None, ["S"])})
+
+        result = machine.process_input("")
+
+        self.assertTrue(result)
+        self.assertEqual(("first",), result.states)
+        self.assertEqual((("|", "F"), ("|",)), result.stacks)
+        self.assertEqual(1, result.steps)
+
+    def test_nondeterministic_epsilon_chain_then_invalid_token_publication(self):
+        machine = MultiStackPDA(deterministic=False)
+        machine.add_state("start")
+        machine.add_state("middle")
+        machine.add_state("terminal")
+        machine.add_transition(
+            "start", "middle", "", {0: (None, ["X"])})
+        machine.add_transition(
+            "middle", "terminal", "", {1: (None, ["Y"])})
+
+        result = machine.process_input(["invalid"])
+
+        self.assertFalse(result)
+        self.assertIsNone(result.state)
+        self.assertEqual("invalid_symbol", result.reason)
+        self.assertEqual(("terminal",), result.states)
+        self.assertEqual((("|", "X"), ("|", "Y")), result.stacks)
+        self.assertEqual(2, result.steps)
+        self.assertIs(result, machine.last_result)
+        self.assertEqual(result.states, machine.simulation_result["states"])
+        self.assertEqual(result.stacks, machine.simulation_result["stacks"])
+
+    def test_nondeterministic_invalid_token_finite_cycle_has_no_terminals(self):
+        machine = MultiStackPDA(deterministic=False)
+        machine.add_state("a")
+        machine.add_state("b")
+        machine.add_transition("a", "b", "", {})
+        machine.add_transition("b", "a", "", {})
+
+        result = machine.process_input(["invalid"])
+
+        self.assertEqual("invalid_symbol", result.reason)
+        self.assertEqual((), result.states)
+        self.assertEqual((("|",), ("|",)), result.stacks)
+        self.assertEqual(1, result.steps)
+
+    def test_nondeterministic_repeat_and_validation_reset_last_good(self):
+        machine = MultiStackPDA(deterministic=False)
+        machine.add_state("start")
+        machine.add_state("accept", is_final=True)
+        machine.add_transition(
+            "start", "accept", "a", {0: ("|", ["X"])})
+        first = machine.process_input("a")
+        second = machine.process_input("a")
+
+        self.assertTrue(first)
+        self.assertEqual(first, second)
+        self.assertIsNot(first, second)
+        prior_output = dict(machine.output)
+        prior_mirror = dict(machine.simulation_result)
+        for input_value, kwargs, error in (
+                ([""], {}, InputValidationError),
+                ("a", {"max_configurations": 0}, TransitionValidationError)):
+            with self.subTest(input_value=input_value, kwargs=kwargs):
+                with self.assertRaises(error):
+                    machine.process_input(input_value, **kwargs)
+                self.assertIs(second, machine.last_result)
+                self.assertEqual(prior_output, machine.output)
+                self.assertEqual(prior_mirror, machine.simulation_result)
+                self.assertIs(machine.initial_state, machine.current_state)
+                self.assertEqual([["|"], ["|"]], machine.stacks)
+
+    def test_nondeterministic_constructor_limit_validation_and_cutoff_stacks(self):
+        for invalid in (0, -1, True, 1.5, "4"):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(TransitionValidationError):
+                    MultiStackPDA(
+                        deterministic=False, max_configurations=invalid)
+
+        machine = MultiStackPDA(
+            deterministic=False, max_configurations=4)
+        machine.add_state("loop")
+        machine.add_transition(
+            "loop", "loop", "", {0: (None, ["X"])})
+        result = machine.process_input("")
+        self.assertEqual("configuration_limit", result.reason)
+        self.assertEqual((("|", "X", "X", "X"), ("|",)), result.stacks)
+
+    def test_nondeterministic_marker_only_acceptance_modes(self):
+        empty_mode = MultiStackPDA(
+            deterministic=False,
+            acceptance_mode=AcceptanceMode.EMPTY_STACK,
+            bottom_markers=["|", "|"])
+        empty_mode.add_state("start")
+        self.assertTrue(empty_mode.process_input(""))
+
+        combined = MultiStackPDA(
+            deterministic=False,
+            acceptance_mode=AcceptanceMode.FINAL_STATE_AND_EMPTY_STACK,
+            bottom_markers=["|", "|"])
+        combined.add_state("start")
+        combined.add_state("accept", is_final=True)
+        combined.add_transition("start", "accept", "", {})
+        self.assertTrue(combined.process_input(""))
+
+    def test_nondeterministic_same_target_different_action_and_semantic_duplicate(self):
+        machine = MultiStackPDA(deterministic=False)
+        machine.add_state("start")
+        machine.add_state("target")
+        machine.add_transition(
+            "start", "target", "a", {0: (None, ["X"])})
+        machine.add_transition(
+            "start", "target", "a", {0: (None, ["Y"])})
+        before = list(machine.states["start"].transitions["a"])
+
+        with self.assertRaises(DuplicateTransitionError):
+            machine.add_transition(
+                "start", "target", "a", {"stack_0": ("", ("X",))})
+
+        self.assertEqual(before, machine.states["start"].transitions["a"])
+        self.assertEqual(2, len(before))
 
     def test_deterministic_flag_must_be_exact_bool(self):
         for invalid in (0, 1, None, "true", [], object()):

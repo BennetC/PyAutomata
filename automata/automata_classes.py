@@ -973,7 +973,7 @@ class MultiStackPDA(Automaton):
             self, stack_amount=2, name='Multi-Stack PDA', deterministic=True,
             initial_stacks: List[List[str]]=None, description='',
             require_empty_stack=False, *, acceptance_mode=None,
-            bottom_markers=None):
+            bottom_markers=None, max_configurations=None):
         super().__init__(name, description, 'MSPDA')
         if (isinstance(stack_amount, bool) or
                 not isinstance(stack_amount, int) or stack_amount <= 0):
@@ -1010,6 +1010,8 @@ class MultiStackPDA(Automaton):
             acceptance_mode if acceptance_mode is not None else
             (AcceptanceMode.FINAL_STATE_AND_EMPTY_STACK
              if require_empty_stack else AcceptanceMode.FINAL_STATE))
+        self.max_configurations = NPDA._validate_configuration_limit(
+            max_configurations)
 
     def _materialize_initial_stacks(self, initial_stacks):
         try:
@@ -1087,9 +1089,6 @@ class MultiStackPDA(Automaton):
     def add_transition(
             self, source, target, symbol, stack_operations,
             by=By.NAME, x=0, y=0):
-        if not self.deterministic:
-            raise UnsupportedOperationError(
-                "Nondeterministic MultiStackPDA transitions are not implemented")
         source_state, target_state = self._get_source_and_target(
             by, source, target)
         if symbol is None:
@@ -1110,6 +1109,21 @@ class MultiStackPDA(Automaton):
         vector = self._guard_vector(operations)
         for transitions in source_state.transitions.values():
             for existing in transitions:
+                if (not self.deterministic and
+                        existing.symbol == symbol and
+                        existing.target is target_state and
+                        tuple(
+                            (index, guard, tuple(push))
+                            for index, (guard, push)
+                            in existing.stack_operations.items()) ==
+                        tuple(
+                            (index, guard, tuple(push))
+                            for index, (guard, push)
+                            in operations.items())):
+                    raise DuplicateTransitionError(
+                        "Exact duplicate nondeterministic MultiStackPDA transition")
+                if not self.deterministic:
+                    continue
                 existing_vector = self._guard_vector(
                     existing.stack_operations)
                 same_consuming = symbol != "" and existing.symbol == symbol
@@ -1174,10 +1188,7 @@ class MultiStackPDA(Automaton):
 
     def process_input(
             self, simulation_input, require_empty_stack=None,
-            acceptance_mode=None):
-        if not self.deterministic:
-            raise UnsupportedOperationError(
-                "Nondeterministic MultiStackPDA simulation is not implemented")
+            acceptance_mode=None, max_configurations=None):
         self.current_state = self.initial_state
         self.stacks = [list(stack) for stack in self._configured_initial_stacks]
         initial_stacks = self._materialize_initial_stacks(self.initial_stacks)
@@ -1190,6 +1201,12 @@ class MultiStackPDA(Automaton):
         tokens, bookkeeping_key = normalize_finite_input(simulation_input)
         mode = self._resolve_acceptance_mode(
             acceptance_mode, require_empty_stack)
+        limit = NPDA._validate_configuration_limit(
+            self.max_configurations if max_configurations is None
+            else max_configurations)
+        if not self.deterministic:
+            return self._process_nondeterministic_multistack(
+                tokens, bookkeeping_key, mode, limit)
         input_index = 0
         steps = 0
         seen = set()
@@ -1233,6 +1250,133 @@ class MultiStackPDA(Automaton):
             accepted = final_state and empty_stacks
         return self._finish_multistack_result(
             bookkeeping_key, accepted, steps, "halted")
+
+    def _configuration_accepts_multistack(
+            self, state, input_index, input_length, stacks, mode):
+        if input_index != input_length:
+            return False
+        empty = all(
+            not stack or (marker is not None and stack == (marker,))
+            for stack, marker in zip(stacks, self._active_bottom_markers))
+        if mode == AcceptanceMode.FINAL_STATE:
+            return state.is_final
+        if mode == AcceptanceMode.EMPTY_STACK:
+            return empty
+        return state.is_final and empty
+
+    @staticmethod
+    def _transition_applies_to_stacks(transition, stacks):
+        return all(
+            guard is None or (stacks[index] and stacks[index][-1] == guard)
+            for index, (guard, _) in transition.stack_operations.items())
+
+    @staticmethod
+    def _apply_transition_to_stacks(transition, stacks):
+        next_stacks = [list(stack) for stack in stacks]
+        for index, (guard, push) in transition.stack_operations.items():
+            if guard is not None:
+                next_stacks[index].pop()
+            for push_symbol in reversed(push):
+                next_stacks[index].append(push_symbol)
+        return tuple(tuple(stack) for stack in next_stacks)
+
+    def _process_nondeterministic_multistack(
+            self, tokens, bookkeeping_key, mode, limit):
+        initial_stacks = tuple(tuple(stack) for stack in self.stacks)
+        queue = deque([(self.initial_state, 0, initial_stacks, 0)])
+        visited = {(self.initial_state.id, 0, initial_stacks)}
+        terminal = set()
+        cutoff = set()
+        saturated = False
+        invalid_symbol = False
+        max_depth = 0
+        diagnostic_state = self.initial_state
+        diagnostic_stacks = initial_stacks
+
+        while queue:
+            state, input_index, stacks, depth = queue.popleft()
+            max_depth = max(max_depth, depth)
+            diagnostic_state, diagnostic_stacks = state, stacks
+            self.current_state = state
+            self.stacks = [list(stack) for stack in stacks]
+            if self._configuration_accepts_multistack(
+                    state, input_index, len(tokens), stacks, mode):
+                return self._finish_nondeterministic_multistack_result(
+                    bookkeeping_key, True, state, stacks, depth,
+                    "halted", {(state, stacks)})
+
+            candidates = [("", input_index)]
+            if input_index < len(tokens):
+                if tokens[input_index] in self.alphabet:
+                    candidates.append((tokens[input_index], input_index + 1))
+                else:
+                    invalid_symbol = True
+            applicable = False
+            admitted = False
+            for symbol, next_index in candidates:
+                for transition in state.transitions.get(symbol, ()):
+                    if not self._transition_applies_to_stacks(
+                            transition, stacks):
+                        continue
+                    applicable = True
+                    next_stacks = self._apply_transition_to_stacks(
+                        transition, stacks)
+                    key = (transition.target.id, next_index, next_stacks)
+                    if key in visited:
+                        continue
+                    if limit is not None and len(visited) >= limit:
+                        if not saturated:
+                            cutoff.add((state, stacks))
+                            cutoff.update(
+                                (queued_state, queued_stacks)
+                                for queued_state, _, queued_stacks, _ in queue)
+                        saturated = True
+                        continue
+                    admitted = True
+                    visited.add(key)
+                    queue.append((transition.target, next_index,
+                                  next_stacks, depth + 1))
+            if not applicable:
+                terminal.add((state, stacks))
+
+        if saturated:
+            configurations = cutoff
+            reason = "configuration_limit"
+        else:
+            configurations = terminal
+            reason = "invalid_symbol" if invalid_symbol else "exhausted"
+        if configurations:
+            selected_state, selected_stacks = min(
+                configurations,
+                key=lambda config: (
+                    config[0].name, repr(config[1])))
+        else:
+            selected_state, selected_stacks = (
+                diagnostic_state, diagnostic_stacks)
+        return self._finish_nondeterministic_multistack_result(
+            bookkeeping_key, False, selected_state, selected_stacks,
+            max_depth, reason, configurations)
+
+    def _finish_nondeterministic_multistack_result(
+            self, bookkeeping_key, accepted, selected_state,
+            selected_stacks, steps, reason, configurations):
+        self.current_state = selected_state
+        self.stacks = [list(stack) for stack in selected_stacks]
+        states = tuple(sorted({state.name for state, _ in configurations}))
+        result = SimulationResult(
+            accepted=accepted,
+            state=None,
+            states=states,
+            stacks=selected_stacks,
+            steps=steps,
+            reason=reason,
+        )
+        self.output[bookkeeping_key] = {
+            "states": result.states,
+            "accepted": result.accepted,
+            "stacks": result.stacks,
+        }
+        return self._publish_result(result)
 
     def _finish_multistack_result(
             self, bookkeeping_key, accepted, steps, reason):
