@@ -10,9 +10,14 @@ class TestTransducerSimulationIsolation(unittest.TestCase):
         moore.add_state("target", output="after")
         moore.add_transition("start", "target", "a")
 
-        expected = ("target", "after")
-        self.assertEqual(expected, moore.process_input("a"))
-        self.assertEqual(expected, moore.process_input("a"))
+        first = moore.process_input("a")
+        second = moore.process_input("a")
+
+        self.assertTrue(first.accepted)
+        self.assertEqual("target", first.state)
+        self.assertEqual(("before", "after"), first.output)
+        self.assertEqual(first, second)
+        self.assertIsNot(first, second)
 
     def test_repeated_mealy_input_starts_from_initial_state(self):
         mealy = MEALY()
@@ -20,9 +25,12 @@ class TestTransducerSimulationIsolation(unittest.TestCase):
         mealy.add_state("target")
         mealy.add_transition("start", "target", "a", output="result")
 
-        self.assertEqual("target", mealy.process_input("a"))
+        first = mealy.process_input("a")
+        self.assertEqual("target", first.state)
         first_record = mealy.output["a"]
-        self.assertEqual("target", mealy.process_input("a"))
+        second = mealy.process_input("a")
+        self.assertEqual("target", second.state)
+        self.assertEqual(("result",), second.output)
         self.assertIsNot(first_record, mealy.output["a"])
         self.assertEqual(
             {"output": ["result"], "state": "target"}, first_record)
@@ -36,7 +44,10 @@ class TestTransducerSimulationIsolation(unittest.TestCase):
         mealy.add_transition("start", "middle", "a", output="first")
         mealy.add_transition("middle", "target", "b", output="second")
 
-        self.assertEqual("target", mealy.process_input("ab"))
+        result = mealy.process_input("ab")
+        self.assertTrue(result.accepted)
+        self.assertEqual("target", result.state)
+        self.assertEqual(("first", "second"), result.output)
         self.assertEqual(
             {"output": ["first", "second"], "state": "target"},
             mealy.output["ab"])
@@ -48,10 +59,41 @@ class TestTransducerSimulationIsolation(unittest.TestCase):
         mealy.add_transition("start", "target", "a", output="result")
         mealy.add_transition("target", "target", "b", output="other")
 
-        self.assertFalse(mealy.process_input("b"))
+        rejected = mealy.process_input("b")
+        self.assertFalse(rejected.accepted)
         self.assertIs(mealy.initial_state, mealy.current_state)
         self.assertEqual([], mealy.output["b"]["output"])
-        self.assertEqual("target", mealy.process_input("a"))
+        self.assertEqual("target", mealy.process_input("a").state)
+
+    def test_moore_trace_includes_initial_and_all_falsy_outputs(self):
+        moore = MOORE()
+        moore.add_state("initial", output="start")
+        moore.add_state("none", output=None)
+        moore.add_state("zero", output=0)
+        moore.add_state("false", output=False)
+        moore.add_state("empty", output="")
+        moore.add_transition("initial", "none", "a")
+        moore.add_transition("none", "zero", "b")
+        moore.add_transition("zero", "false", "c")
+        moore.add_transition("false", "empty", "d")
+
+        result = moore.process_input("abcd")
+
+        self.assertTrue(result.accepted)
+        self.assertEqual(("start", None, 0, False, ""), result.output)
+
+    def test_mealy_records_one_output_per_executed_transition(self):
+        mealy = MEALY()
+        mealy.add_state("start")
+        mealy.add_state("middle")
+        mealy.add_state("target")
+        mealy.add_transition("start", "middle", "a", output=0)
+        mealy.add_transition("middle", "target", "b", output="")
+
+        result = mealy.process_input("ab")
+
+        self.assertTrue(result.accepted)
+        self.assertEqual((0, ""), result.output)
 
 
 if __name__ == "__main__":

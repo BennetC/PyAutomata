@@ -33,7 +33,11 @@ class TestDFAValidation(unittest.TestCase):
     def test_partial_dfa_rejects_undefined_runtime_transition(self):
         dfa = self._incomplete_dfa(allow_partial=True)
 
-        self.assertFalse(dfa.process_input("aa"))
+        result = dfa.process_input("aa")
+
+        self.assertFalse(result.accepted)
+        self.assertEqual("missing_transition", result.reason)
+        self.assertEqual("final", result.state)
 
     def test_repeated_input_starts_from_configured_initial_state(self):
         dfa = DFA()
@@ -43,14 +47,21 @@ class TestDFAValidation(unittest.TestCase):
         dfa.set_initial_state("start")
         dfa.add_transition("start", "final", "a")
 
-        self.assertTrue(dfa.process_input("a"))
-        self.assertTrue(dfa.process_input("a"))
+        first = dfa.process_input("a")
+        second = dfa.process_input("a")
+
+        self.assertTrue(first.accepted)
+        self.assertTrue(second.accepted)
+        self.assertIsNot(first, second)
 
     def test_invalid_input_does_not_poison_next_run(self):
         dfa = self._incomplete_dfa(allow_partial=True)
 
-        self.assertFalse(dfa.process_input("ab"))
-        self.assertTrue(dfa.process_input("a"))
+        rejected = dfa.process_input("ab")
+        accepted = dfa.process_input("a")
+
+        self.assertFalse(rejected.accepted)
+        self.assertTrue(accepted.accepted)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 from automata.state import By, State, AutomatonState, MooreState
+from automata.simulation import SimulationResult
 from automata.transition import Transition, MealyTransition
 
 
@@ -17,46 +18,78 @@ class Automaton:
         self.inputs = []
         self.deterministic = True
         self.output = {}
+        self.last_result = None
+        self.simulation_result = None
 
         if self.type not in ["DPDA", "NPDA", "Turing"]:
             self.add_transition = self._add_transition
 
+    def _publish_result(self, result):
+        self.last_result = result
+        self.simulation_result = {
+            "accepted": result.accepted,
+            "state": result.state,
+            "states": result.states,
+            "output": result.output,
+            "stacks": result.stacks,
+            "tapes": result.tapes,
+            "head_positions": result.head_positions,
+            "steps": result.steps,
+            "reason": result.reason,
+        }
+        return result
+
     def process_input(self, simulation_input):
-        print(f"Processing input '{simulation_input}' on automaton '{self.name}'")
         self.current_state = self.initial_state
-        if self.type not in ["MOORE", "MEALY"]:
-            self.output[simulation_input] = {}
-            self.output[simulation_input]["output"] = ""
-        else:
-            self.output[simulation_input] = {}
-            self.output[simulation_input]["output"] = []
+        output = []
+        steps = 0
+
+        if self.type == "MOORE":
+            output.append(self.current_state.output)
 
         for symbol in simulation_input:
-            if self.type == "MOORE":
-                if self.current_state.output:
-                    self.output[simulation_input]["output"].append(self.current_state.output)
             if symbol not in self.alphabet:
-                return False
+                return self._finish_finite_result(
+                    simulation_input, False, output, steps, "invalid_symbol")
             transition = self.current_state.transitions.get(symbol)
             if not transition:
-                return False
+                return self._finish_finite_result(
+                    simulation_input, False, output, steps,
+                    "missing_transition")
             if self.type == "MEALY":
-                if transition.output:
-                    self.output[simulation_input]["output"].append(transition.output)
+                output.append(transition.output)
             self.current_state = transition.target
+            steps += 1
+            if self.type == "MOORE":
+                output.append(self.current_state.output)
 
         if self.type == 'DFA':
+            accepted = self.current_state.is_final
+        else:
+            accepted = True
+        return self._finish_finite_result(
+            simulation_input, accepted, output, steps, "halted")
+
+    def _finish_finite_result(
+            self, simulation_input, accepted, output, steps, reason):
+        result = SimulationResult(
+            accepted=accepted,
+            state=self.current_state.name,
+            output=tuple(output),
+            steps=steps,
+            reason=reason,
+        )
+        if self.type == "DFA":
             self.output[simulation_input] = {
-                "state": self.current_state.name,
-                "accepted": self.current_state.is_final
+                "state": result.state,
+                "accepted": result.accepted,
             }
-            return self.current_state.is_final
-        elif self.type == "MOORE":
-            self.output[simulation_input]["state"] = self.current_state.name
-            return self.current_state.name, self.current_state.output if self.current_state.output is not None else None
-        elif self.type == "MEALY":
-            self.output[simulation_input]["state"] = self.current_state.name
-            return self.current_state.name
+        else:
+            self.output[simulation_input] = {
+                "output": list(result.output),
+                "state": result.state,
+            }
+        return self._publish_result(result)
 
     def add_state(self, name, state_id=None, is_final=False, output=None):
         if state_id is None:

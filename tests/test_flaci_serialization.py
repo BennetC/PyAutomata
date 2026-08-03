@@ -134,7 +134,7 @@ class TestFlaciStateSerialization(unittest.TestCase):
         dfa = self._generated_dfa(states)
 
         self.assertEqual("designated", dfa.initial_state.name)
-        self.assertTrue(dfa.process_input("a"))
+        self.assertTrue(dfa.process_input("a").accepted)
 
     def test_generated_dfa_without_start_keeps_first_state_fallback(self):
         states = [
@@ -194,7 +194,7 @@ class TestFlaciStateSerialization(unittest.TestCase):
         self.assertEqual(
             [(1, 2), (3, 4)],
             [(transition.x, transition.y) for transition in transitions])
-        self.assertTrue(nfa.process_input("a"))
+        self.assertTrue(nfa.process_input("a").accepted)
 
     def test_generated_mealy_decodes_single_and_grouped_label_pairs(self):
         states = [
@@ -240,10 +240,10 @@ class TestFlaciStateSerialization(unittest.TestCase):
             [("b", "two"), ("c", "three")],
             [(symbol, mealy.states["start"].transitions[symbol].output)
              for symbol in ("b", "c")])
-        self.assertEqual("single", mealy.process_input("a"))
+        self.assertEqual("single", mealy.process_input("a").state)
         self.assertEqual(
             {"output": ["one"], "state": "single"}, mealy.output["a"])
-        self.assertEqual("grouped", mealy.process_input("b"))
+        self.assertEqual("grouped", mealy.process_input("b").state)
         self.assertEqual(
             {"output": ["two"], "state": "grouped"}, mealy.output["b"])
 

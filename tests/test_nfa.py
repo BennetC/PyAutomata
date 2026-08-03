@@ -13,7 +13,10 @@ class TestNFA(unittest.TestCase):
         nfa.add_epsilon_transition("middle", "accept")
         nfa.add_epsilon_transition("accept", "start")
 
-        self.assertTrue(nfa.process_input(""))
+        result = nfa.process_input("")
+
+        self.assertTrue(result.accepted)
+        self.assertEqual(("accept", "middle", "start"), result.states)
         self.assertNotIn("", nfa.alphabet)
 
     def test_epsilon_transitions_apply_before_and_after_symbol(self):
@@ -26,7 +29,7 @@ class TestNFA(unittest.TestCase):
         nfa.add_transition("before", "after", "a")
         nfa.add_epsilon_transition("after", "accept")
 
-        self.assertTrue(nfa.process_input("a"))
+        self.assertTrue(nfa.process_input("a").accepted)
 
     def test_rejects_when_no_accepting_path_exists(self):
         nfa = NFA()
@@ -36,8 +39,8 @@ class TestNFA(unittest.TestCase):
         nfa.add_epsilon_transition("start", "reachable")
         nfa.add_transition("reachable", "reachable", "a")
 
-        self.assertFalse(nfa.process_input("a"))
-        self.assertFalse(nfa.process_input("b"))
+        self.assertFalse(nfa.process_input("a").accepted)
+        self.assertFalse(nfa.process_input("b").accepted)
 
     def test_ordinary_nondeterminism_accepts_if_any_branch_accepts(self):
         nfa = NFA()
@@ -47,8 +50,12 @@ class TestNFA(unittest.TestCase):
         nfa.add_transition("start", "reject", "a")
         nfa.add_transition("start", "accept", "a")
 
-        self.assertTrue(nfa.process_input("a"))
-        self.assertFalse(nfa.process_input("aa"))
+        accepted = nfa.process_input("a")
+        rejected = nfa.process_input("aa")
+
+        self.assertTrue(accepted.accepted)
+        self.assertEqual(("accept", "reject"), accepted.states)
+        self.assertFalse(rejected.accepted)
 
 
 if __name__ == "__main__":
