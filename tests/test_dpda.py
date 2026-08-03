@@ -1,9 +1,16 @@
 import unittest
 
 from automata.automata_classes import DPDA
+from automata.errors import (
+    DuplicateTransitionError,
+    InputValidationError,
+    TransitionValidationError,
+)
+from automata.simulation import AcceptanceMode, SimulationResult
+from automata.transition import MappingType
 
 
-class TestDPDAStackIsolation(unittest.TestCase):
+class TestDPDA(unittest.TestCase):
     @staticmethod
     def _single_symbol_dpda(initial_stack=None):
         dpda = DPDA(initial_stack=initial_stack)
@@ -12,34 +19,246 @@ class TestDPDAStackIsolation(unittest.TestCase):
         dpda.add_transition("start", "accept", "a", "|", [])
         return dpda
 
-    def test_repeated_acceptance_does_not_consume_initial_stack(self):
+    def test_repeated_runs_return_fresh_immutable_results(self):
         dpda = self._single_symbol_dpda()
 
-        self.assertTrue(dpda.process_input("a"))
-        self.assertTrue(dpda.process_input("a"))
+        first = dpda.process_input("a")
+        second = dpda.process_input("a")
+
+        self.assertIsInstance(first, SimulationResult)
+        self.assertTrue(first)
+        self.assertTrue(second)
+        self.assertIsNot(first, second)
+        self.assertIs(second, dpda.last_result)
+        self.assertEqual(((),), second.stacks)
+        self.assertEqual(1, second.steps)
+        self.assertEqual("halted", second.reason)
         self.assertEqual(["|"], dpda.initial_stack)
 
     def test_working_stack_isolated_from_current_configuration(self):
         caller_stack = ["|"]
-        dpda = self._single_symbol_dpda(caller_stack)
+        dpda = DPDA(initial_stack=caller_stack)
+        dpda.add_state("start")
+        dpda.add_state("accept", is_final=True)
+        dpda.add_transition("start", "accept", "a", None, [])
 
-        self.assertIsNot(dpda.stack, dpda.initial_stack)
         self.assertTrue(dpda.process_input("a"))
         self.assertEqual(["|"], caller_stack)
-        dpda.initial_stack = ["|", "X"]
-        dpda.add_transition("start", "accept", "a", "X", [])
+        caller_stack.append("X")
 
-        self.assertTrue(dpda.process_input("a"))
-        self.assertEqual(["|", "X"], dpda.initial_stack)
-        self.assertEqual(["|"], caller_stack)
-        self.assertIsNot(dpda.stack, dpda.initial_stack)
+        result = dpda.process_input("a")
 
-    def test_rejecting_run_cannot_affect_later_success(self):
-        dpda = self._single_symbol_dpda()
-
-        self.assertFalse(dpda.process_input("ab"))
-        self.assertTrue(dpda.process_input("a"))
+        self.assertTrue(result)
+        self.assertEqual((("|",),), result.stacks)
         self.assertEqual(["|"], dpda.initial_stack)
+        self.assertEqual(["|", "X"], caller_stack)
+        self.assertIsNot(dpda.stack, dpda.initial_stack)
+
+    def test_acceptance_modes_and_legacy_mapping(self):
+        dpda = DPDA(initial_stack=["Z"])
+        dpda.add_state("start")
+
+        self.assertFalse(dpda.process_input(
+            "", acceptance_mode=AcceptanceMode.FINAL_STATE))
+        self.assertTrue(dpda.process_input(
+            "", acceptance_mode=AcceptanceMode.EMPTY_STACK))
+        self.assertFalse(dpda.process_input(
+            "", acceptance_mode=AcceptanceMode.FINAL_STATE_AND_EMPTY_STACK))
+        self.assertFalse(dpda.process_input("", require_empty_stack=False))
+        self.assertFalse(dpda.process_input("", require_empty_stack=True))
+
+        explicit = DPDA(
+            initial_stack=["Z"], require_empty_stack=True,
+            acceptance_mode=AcceptanceMode.EMPTY_STACK)
+        explicit.add_state("start")
+        self.assertTrue(explicit.process_input("", require_empty_stack=True))
+
+    def test_only_empty_or_marker_only_stack_is_logically_empty(self):
+        without_marker = DPDA(initial_stack=["A", "B"])
+        without_marker.add_state("start")
+        with_marker = DPDA(initial_stack=["A", "B"], bottom_marker="B")
+        with_marker.add_state("start")
+
+        self.assertFalse(without_marker.process_input(
+            "", acceptance_mode=AcceptanceMode.EMPTY_STACK))
+        self.assertFalse(with_marker.process_input(
+            "", acceptance_mode=AcceptanceMode.EMPTY_STACK))
+
+        marker_only = DPDA(initial_stack=["B"], bottom_marker="B")
+        marker_only.add_state("start")
+        self.assertTrue(marker_only.process_input(
+            "", acceptance_mode=AcceptanceMode.EMPTY_STACK))
+
+        arbitrary_singleton = DPDA(initial_stack=["B"])
+        arbitrary_singleton.add_state("start")
+        arbitrary_singleton.add_state("target")
+        arbitrary_singleton.add_transition(
+            "start", "target", "a", "B", ["A"])
+        self.assertFalse(arbitrary_singleton.process_input(
+            "a", acceptance_mode=AcceptanceMode.EMPTY_STACK))
+
+        truly_empty = DPDA(initial_stack=[])
+        truly_empty.add_state("start")
+        self.assertTrue(truly_empty.process_input(
+            "", acceptance_mode=AcceptanceMode.EMPTY_STACK))
+
+    def test_push_lists_are_top_first_and_no_pop_guards_are_supported(self):
+        dpda = DPDA(initial_stack=["Z"])
+        dpda.add_state("start")
+        dpda.add_state("middle")
+        dpda.add_state("accept", is_final=True)
+        dpda.add_transition("start", "middle", "a", "Z", ["A", "B"])
+        dpda.add_transition("middle", "accept", "b", "A", [])
+
+        result = dpda.process_input("ab")
+
+        self.assertTrue(result)
+        self.assertEqual((("B",),), result.stacks)
+
+        no_pop = DPDA(initial_stack=["Z"])
+        no_pop.add_state("start")
+        no_pop.add_state("accept", is_final=True)
+        no_pop.add_transition("start", "accept", "a", "", ["A"])
+        self.assertEqual(
+            (("Z", "A"),), no_pop.process_input("a").stacks)
+
+    def test_epsilon_cycle_rejects_with_stable_reason(self):
+        dpda = DPDA()
+        dpda.add_state("loop", is_final=True)
+        dpda.add_transition("loop", "loop", "", None, [])
+
+        result = dpda.process_input("")
+
+        self.assertFalse(result)
+        self.assertEqual("epsilon_cycle", result.reason)
+        self.assertEqual("loop", result.state)
+        self.assertEqual((("|",),), result.stacks)
+        self.assertEqual(1, result.steps)
+
+    def test_epsilon_determinism_is_symmetric(self):
+        for epsilon_first in (True, False):
+            with self.subTest(epsilon_first=epsilon_first):
+                dpda = DPDA()
+                dpda.add_state("start")
+                dpda.add_state("target")
+                first = "" if epsilon_first else "a"
+                second = "a" if epsilon_first else ""
+                dpda.add_transition("start", "target", first, "|", ["|"])
+
+                with self.assertRaises(DuplicateTransitionError):
+                    dpda.add_transition(
+                        "start", "target", second, "|", ["|"])
+
+                self.assertEqual(1, len(dpda.states["start"].transitions))
+                self.assertEqual({"a"} if not epsilon_first else set(),
+                                 dpda.alphabet)
+
+    def test_disjoint_epsilon_and_consuming_guards_coexist_both_orders(self):
+        for epsilon_first in (True, False):
+            with self.subTest(epsilon_first=epsilon_first):
+                dpda = DPDA(initial_stack=["Z"])
+                dpda.add_state("start")
+                dpda.add_state("epsilon")
+                dpda.add_state("accept", is_final=True)
+                epsilon_args = ("start", "epsilon", "", "X", ["X"])
+                consuming_args = ("start", "accept", "a", "Z", [])
+                first = epsilon_args if epsilon_first else consuming_args
+                second = consuming_args if epsilon_first else epsilon_args
+                dpda.add_transition(*first)
+                dpda.add_transition(*second)
+
+                result = dpda.process_input("a")
+
+                self.assertTrue(result)
+                self.assertEqual("accept", result.state)
+                self.assertEqual(2, len(dpda.states["start"].transitions))
+
+    def test_each_consuming_symbol_has_at_most_one_transition(self):
+        dpda = DPDA(initial_stack=["Z"])
+        dpda.add_state("start")
+        dpda.add_state("target")
+        dpda.add_transition("start", "target", "a", "Z", ["Z"])
+
+        with self.assertRaises(DuplicateTransitionError):
+            dpda.add_transition("start", "target", "a", None, [])
+
+    def test_same_consuming_symbol_allows_disjoint_concrete_guards(self):
+        dpda = DPDA(initial_stack=["Z"])
+        dpda.add_state("start")
+        dpda.add_state("left", is_final=True)
+        dpda.add_state("right", is_final=True)
+        dpda.add_transition("start", "left", "a", "Z", [])
+        dpda.add_transition("start", "right", "a", "X", [])
+
+        result = dpda.process_input("a")
+
+        self.assertTrue(result)
+        self.assertEqual("left", result.state)
+
+    def test_reserved_stack_tokens_are_rejected_atomically(self):
+        for initial_stack in ([None], [""]):
+            with self.subTest(initial_stack=initial_stack):
+                with self.assertRaises(TransitionValidationError):
+                    DPDA(initial_stack=initial_stack)
+        for marker in (None, ""):
+            if marker is None:
+                continue
+            with self.subTest(marker=marker):
+                with self.assertRaises(TransitionValidationError):
+                    DPDA(initial_stack=["Z"], bottom_marker=marker)
+
+        dpda = DPDA()
+        dpda.add_state("start")
+        dpda.add_state("target")
+        original_stack_alphabet = set(dpda.stack_alphabet)
+        for push in ([None], [""]):
+            with self.subTest(push=push):
+                with self.assertRaises(TransitionValidationError):
+                    dpda.add_transition("start", "target", "a", "|", push)
+                self.assertEqual(set(), dpda.alphabet)
+                self.assertEqual(original_stack_alphabet, dpda.stack_alphabet)
+                self.assertEqual({}, dpda.states["start"].transitions)
+
+    def test_transition_batch_validation_is_atomic(self):
+        dpda = DPDA()
+        dpda.add_state("start")
+        dpda.add_state("target")
+        original_stack_alphabet = set(dpda.stack_alphabet)
+
+        with self.assertRaises(TransitionValidationError):
+            dpda.add_transition(
+                "start", "target", ["a", []], ["|", "|"], ["X"],
+                mapping_type=MappingType.ONE_TO_ONE)
+
+        self.assertEqual(set(), dpda.alphabet)
+        self.assertEqual(original_stack_alphabet, dpda.stack_alphabet)
+        self.assertEqual({}, dpda.states["start"].transitions)
+
+    def test_normalized_multicharacter_tokens_and_reject_then_success(self):
+        dpda = DPDA()
+        dpda.add_state("start")
+        dpda.add_state("accept", is_final=True)
+        dpda.add_transition("start", "accept", "token", "|", [])
+
+        rejected = dpda.process_input(["missing"])
+        accepted = dpda.process_input(token for token in ["token"])
+
+        self.assertFalse(rejected)
+        self.assertEqual("invalid_symbol", rejected.reason)
+        self.assertTrue(accepted)
+        self.assertIn(("token",), dpda.output)
+
+    def test_invalid_runtime_tokens_preserve_result_and_reset_configuration(self):
+        dpda = self._single_symbol_dpda()
+        prior = dpda.process_input("a")
+
+        for invalid_input in ([""], [[]]):
+            with self.subTest(invalid_input=invalid_input):
+                with self.assertRaises(InputValidationError):
+                    dpda.process_input(invalid_input)
+                self.assertIs(prior, dpda.last_result)
+                self.assertIs(dpda.initial_state, dpda.current_state)
+                self.assertEqual(dpda.initial_stack, dpda.stack)
 
 
 if __name__ == "__main__":
