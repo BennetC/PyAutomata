@@ -69,6 +69,43 @@ class TestPublicApi(unittest.TestCase):
         self.assertTrue(issubclass(AutomataValidationError, AutomataError))
         self.assertTrue(issubclass(UnsupportedOperationError, AutomataError))
 
+    def test_exact_mapping_type_surface(self):
+        self.assertEqual(
+            {"ALL_TO_ALL": MappingType.ALL_TO_ALL,
+             "ONE_TO_ONE": MappingType.ONE_TO_ONE},
+            MappingType.__members__)
+        self.assertEqual(
+            [MappingType.ALL_TO_ALL, MappingType.ONE_TO_ONE],
+            list(MappingType))
+        self.assertEqual(
+            ["all_to_all", "one_to_one"],
+            [mode.value for mode in MappingType])
+        self.assertNotIn("CUSTOM", MappingType.__members__)
+
+    def test_turing_rejects_class_and_equality_forged_mapping_atomically(self):
+        class MappingForge:
+            @property
+            def __class__(self):
+                return MappingType
+
+            def __eq__(self, other):
+                return True
+
+        machine = Turing()
+        machine.add_state("start")
+        machine.add_state("target")
+        start = machine.states["start"]
+        alphabet = set(machine.alphabet)
+        stack_alphabet = set(machine.stack_alphabet)
+        with self.assertRaises(TransitionValidationError):
+            machine.add_transition(
+                "start", "target", "a", "b", "N",
+                mapping_type=MappingForge())
+        self.assertEqual({}, start.transitions)
+        self.assertEqual(set(), start.used_symbols)
+        self.assertEqual(alphabet, machine.alphabet)
+        self.assertEqual(stack_alphabet, machine.stack_alphabet)
+
     def test_forbidden_root_attributes_are_absent(self):
         forbidden = (
             "Automaton", "State", "AutomatonState", "MooreState",

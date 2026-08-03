@@ -39,6 +39,62 @@ class TestDPDA(unittest.TestCase):
                         with self.assertRaises(TransitionValidationError):
                             getattr(push, builder_name)(invalid)
 
+    def test_push_factories_are_stateless_class_instance_atomic_and_fresh(self):
+        class ForgedNegativeInt(int):
+            def __lt__(self, other):
+                return False
+
+        expected = {
+            "reversed": ["guard-token", "input-token"] * 2,
+            "sequential": ["input-token", "guard-token"] * 2,
+            "stack_symbol": ["guard-token"] * 2,
+            "symbol": ["input-token"] * 2,
+        }
+        instance = Push()
+        for name, values in expected.items():
+            class_descriptor = getattr(Push, name)(2)
+            instance_descriptor = getattr(instance, name)(2)
+            for descriptor in (class_descriptor, instance_descriptor):
+                callback, repeat = descriptor
+                first = callback(repeat, "input-token", "guard-token")
+                second = callback(repeat, "input-token", "guard-token")
+                self.assertEqual(values, first)
+                self.assertEqual(values, second)
+                self.assertIsNot(first, second)
+                first.append("mutation")
+                self.assertEqual(values, second)
+            zero_callback, zero = getattr(Push, name)(0)
+            self.assertEqual([], zero_callback(zero, "input-token", "guard-token"))
+            for invalid in (-1, True, False, 1.5, "2", None, {},
+                            {"x": 1}, ForgedNegativeInt(-3)):
+                with self.subTest(factory=name, invalid=invalid), self.assertRaises(TransitionValidationError):
+                    getattr(Push, name)(invalid)
+
+        self.assertEqual([], Push.stack_symbol()[0](1, "token", None))
+        self.assertEqual(["token"], Push.symbol()[0](1, "token", None))
+        self.assertEqual(["token"], Push.sequential()[0](1, "token", None))
+        self.assertEqual(["token"], Push.reversed()[0](1, "token", None))
+
+    def test_invalid_mapping_modes_are_typed_and_atomic(self):
+        class MappingSpoof:
+            @property
+            def __class__(self):
+                return MappingType
+
+            def __eq__(self, other):
+                return other is MappingType.ALL_TO_ALL
+
+        dpda = DPDA(); dpda.add_state("start"); dpda.add_state("target")
+        start = dpda.states["start"]
+        for invalid in (None, "one_to_one", 1, MappingSpoof()):
+            with self.subTest(invalid=invalid), self.assertRaises(TransitionValidationError):
+                dpda.add_transition(
+                    "start", "target", "a", "|", [], mapping_type=invalid)
+            self.assertEqual({}, start.transitions)
+            self.assertEqual(set(), start.used_symbols)
+            self.assertEqual(set(), dpda.alphabet)
+            self.assertEqual({"|"}, dpda.stack_alphabet)
+
     def test_callable_push_failures_are_typed_and_atomic(self):
         dpda = DPDA()
         dpda.add_state("start")

@@ -353,6 +353,26 @@ class TestNPDA(unittest.TestCase):
             "start", "target", "a", "|", (push._symbol, 0))
         self.assertEqual([], start.transitions["a"][0].stack_push)
 
+    def test_invalid_mapping_modes_are_typed_and_atomic(self):
+        class MappingSpoof:
+            @property
+            def __class__(self):
+                return MappingType
+
+            def __eq__(self, other):
+                return other is MappingType.ONE_TO_ONE
+
+        npda = NPDA(); npda.add_state("start"); npda.add_state("target")
+        start = npda.states["start"]
+        for invalid in (None, "all_to_all", 1, MappingSpoof()):
+            with self.subTest(invalid=invalid), self.assertRaises(TransitionValidationError):
+                npda.add_transition(
+                    "start", "target", "a", "|", [], mapping_type=invalid)
+            self.assertEqual({}, start.transitions)
+            self.assertEqual(set(), start.used_symbols)
+            self.assertEqual(set(), npda.alphabet)
+            self.assertEqual({"|"}, npda.stack_alphabet)
+
 
 if __name__ == "__main__":
     unittest.main()

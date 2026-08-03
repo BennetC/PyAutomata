@@ -313,7 +313,7 @@ class DPDA(Automaton):
 
     def add_transition(self, source: str, target: str, symbol: Union[List[str], str],
             stack_symbol: Union[List[str], str], stack_push: Union[List[str],
-            Tuple[Callable[..., any], Union[int, dict]]], by: By=By.NAME,
+            Tuple[Callable[..., any], int]], by: By=By.NAME,
             mapping_type: MappingType = MappingType.ONE_TO_ONE,
             x=0, y=0) -> None:
         """
@@ -361,9 +361,12 @@ class DPDA(Automaton):
         if not symbols or not guards:
             raise TransitionValidationError(
                 "Transition symbol and stack-guard batches must not be empty")
-        if mapping_type == MappingType.ALL_TO_ALL:
+        if type(mapping_type) is not MappingType:
+            raise TransitionValidationError(
+                f"Unsupported DPDA mapping type: {mapping_type!r}")
+        if mapping_type is MappingType.ALL_TO_ALL:
             pairs = [(sym, guard) for sym in symbols for guard in guards]
-        elif mapping_type == MappingType.ONE_TO_ONE:
+        elif mapping_type is MappingType.ONE_TO_ONE:
             if len(symbols) != len(guards):
                 raise TransitionValidationError(
                     "Symbol and stack-guard batches must have equal lengths")
@@ -425,7 +428,7 @@ class DPDA(Automaton):
         self.stack_alphabet.update(push_symbols)
 
     def _add_single_transition(self, source: str, target: str, symbol: str, stack_symbol: str,
-            stack_push: Union[List[str], Tuple[Callable[..., any]], Union[int, dict]], by: By=By.NAME) -> None:
+            stack_push: Union[List[str], Tuple[Callable[..., any], int]], by: By=By.NAME) -> None:
         self.add_transition(
             source, target, symbol, stack_symbol, stack_push, by=by)
 
@@ -611,7 +614,7 @@ class NPDA(Automaton):
 
     def add_transition(self, source: str, target: str, symbol: Union[str, List[str]],
                        stack_symbol: Union[str, List[str]], stack_push: Union[List[str],
-            Tuple[Callable[..., any], Union[int, dict]]], by=By.NAME,
+            Tuple[Callable[..., any], int]], by=By.NAME,
                        mapping_type: MappingType=MappingType.ONE_TO_ONE,
                        x=0, y=0) -> None:
         for coordinate_name, coordinate in (("x", x), ("y", y)):
@@ -627,9 +630,12 @@ class NPDA(Automaton):
         if not symbols or not guards:
             raise TransitionValidationError(
                 "Transition symbol and stack-guard batches must not be empty")
-        if mapping_type == MappingType.ALL_TO_ALL:
+        if type(mapping_type) is not MappingType:
+            raise TransitionValidationError(
+                f"Unsupported NPDA mapping type: {mapping_type!r}")
+        if mapping_type is MappingType.ALL_TO_ALL:
             pairs = [(sym, guard) for sym in symbols for guard in guards]
-        elif mapping_type == MappingType.ONE_TO_ONE:
+        elif mapping_type is MappingType.ONE_TO_ONE:
             if len(symbols) != len(guards):
                 raise TransitionValidationError(
                     "Symbol and stack-guard batches must have equal lengths")
@@ -702,7 +708,7 @@ class NPDA(Automaton):
         self.stack_alphabet.update(push_symbols)
 
     def _add_single_transition(self, source: str, target: str, symbol: str,
-                               stack_symbol: str, stack_push: Union[List[str], Tuple[Callable[..., any]], Union[int, dict]]
+                               stack_symbol: str, stack_push: Union[List[str], Tuple[Callable[..., any], int]]
                                , by=By.NAME) -> None:
         self.add_transition(
             source, target, symbol, stack_symbol, stack_push, by=by)
@@ -929,9 +935,12 @@ class Turing(Automaton):
         if not reads or not writes:
             raise TransitionValidationError(
                 "Tape read and write batches must not be empty")
-        if mapping_type == MappingType.ALL_TO_ALL:
+        if type(mapping_type) is not MappingType:
+            raise TransitionValidationError(
+                f"Unsupported Turing mapping type: {mapping_type!r}")
+        if mapping_type is MappingType.ALL_TO_ALL:
             pairs = [(read, write) for read in reads for write in writes]
-        elif mapping_type == MappingType.ONE_TO_ONE:
+        elif mapping_type is MappingType.ONE_TO_ONE:
             if len(reads) != len(writes):
                 raise TransitionValidationError(
                     "Tape read and write batches must have equal lengths")

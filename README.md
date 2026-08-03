@@ -107,6 +107,12 @@ Acceptance is configured with `AcceptanceMode.FINAL_STATE`,
 `AcceptanceMode.EMPTY_STACK`, or `AcceptanceMode.BOTH`; a bottom marker by itself is
 logically empty. DPDA rejects overlapping deterministic choices. NPDA explores
 independent configurations and can bound them with `max_configurations`.
+`Push.reversed`, `Push.sequential`, `Push.stack_symbol`, and `Push.symbol` are
+pure stateless factories callable on either `Push` or a `Push()` instance.
+Their `repeat` is exactly a nonnegative non-boolean integer; zero produces a
+fresh empty list and mappings are invalid. Scalar stack tokens, including
+multicharacter strings, remain atomic, while a `None` guard contributes no
+push token. Every callback invocation returns a fresh list.
 DPDA rejects overlapping consuming/epsilon guards and terminates repeated
 epsilon configurations rather than cycling forever. NPDA uses breadth-first
 exploration, supports all three acceptance modes, and requires a positive

@@ -155,6 +155,9 @@ assert callable(module.build_automaton) and callable(module.main)
             "one correlated snapshot", "direct tuple of machine stacks",
             "`consumed` equals `len(input_tokens)`",
             "unhashable token", "stack[-1]", "top-first",
+            "Push.reversed", "Push.sequential", "Push.stack_symbol",
+            "Push.symbol", "pure stateless factories", "mappings are invalid",
+            "Every callback invocation returns a fresh list",
             "arbitrary singleton is not logically empty", "require_empty_stack=False",
             "overlapping consuming/epsilon guards", "breadth-first",
             "deterministic and nondeterministic", "initial final state",
@@ -184,6 +187,20 @@ assert callable(module.build_automaton) and callable(module.main)
         self.assertNotIn(
             "Every `process_input` call returns an immutable `SimulationResult`",
             readme)
+
+    def test_push_implementation_has_no_mapping_placeholders(self):
+        transition_source = (
+            REPOSITORY / "automata" / "transition.py").read_text(
+                encoding="utf-8")
+        classes_source = (
+            REPOSITORY / "automata" / "automata_classes.py").read_text(
+                encoding="utf-8")
+        for banned in (
+                "dict functionality not implemented", "repeat, dict",
+                "Union[int, dict]", "MappingType.CUSTOM", "_stack_push"):
+            with self.subTest(banned=banned):
+                self.assertNotIn(banned, transition_source)
+                self.assertNotIn(banned, classes_source)
 
 
 if __name__ == "__main__":
