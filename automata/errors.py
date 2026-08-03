@@ -1,0 +1,22 @@
+class AutomataError(Exception):
+    """Base class for public PyAutomata errors."""
+
+
+class AutomataValidationError(AutomataError, ValueError):
+    """Base class for validation failures."""
+
+
+class InvalidStateError(AutomataValidationError):
+    """Raised when a state name or ID is invalid."""
+
+
+class DuplicateStateError(AutomataValidationError):
+    """Raised when a state name or ID is already present."""
+
+
+class StateNotFoundError(AutomataValidationError):
+    """Raised when a requested state cannot be found."""
+
+
+class InvalidSelectorError(AutomataValidationError):
+    """Raised when a state lookup selector is invalid."""

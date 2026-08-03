@@ -1,4 +1,15 @@
-from automata.state import By, State, AutomatonState, MooreState
+from automata.errors import (
+    DuplicateStateError,
+    InvalidSelectorError,
+    StateNotFoundError,
+)
+from automata.state import (
+    By,
+    State,
+    AutomatonState,
+    MooreState,
+    validate_state_identity,
+)
 from automata.simulation import SimulationResult
 from automata.transition import Transition, MealyTransition
 
@@ -93,7 +104,18 @@ class Automaton:
 
     def add_state(self, name, state_id=None, is_final=False, output=None):
         if state_id is None:
-            state_id = len(self.states) + 1
+            used_integer_ids = {
+                state.id for state in self.states.values()
+                if isinstance(state.id, int) and not isinstance(state.id, bool)
+            }
+            state_id = 1
+            while state_id in used_integer_ids:
+                state_id += 1
+        validate_state_identity(name, state_id)
+        if name in self.states:
+            raise DuplicateStateError(f"Duplicate state name: {name!r}")
+        if any(state.id == state_id for state in self.states.values()):
+            raise DuplicateStateError(f"Duplicate state ID: {state_id!r}")
         if self.type == "MOORE":
             if output not in self.stack_alphabet:
                 self.stack_alphabet.add(output)
@@ -109,16 +131,22 @@ class Automaton:
             self.current_state = state
 
     def _get_source_and_target(self, by, source, target):
-        if by == By.NAME:
-            source_state = self.states[source]
-            target_state = self.states[target]
-        elif by == By.ID:
-            source_state = next(state for state in self.states.values() if state.id == source)
-            target_state = next(state for state in self.states.values() if state.id == target)
-        else:
-            raise ValueError("Invalid value for 'by' parameter")
+        return self._get_state(source, by), self._get_state(target, by)
 
-        return source_state, target_state
+    def _get_state(self, identifier, by):
+        if by == By.NAME:
+            for state in self.states.values():
+                if state.name == identifier:
+                    return state
+            raise StateNotFoundError(
+                f"State not found by name: {identifier!r}")
+        if by == By.ID:
+            for state in self.states.values():
+                if state.id == identifier:
+                    return state
+            raise StateNotFoundError(
+                f"State not found by ID: {identifier!r}")
+        raise InvalidSelectorError(f"Invalid state selector: {by!r}")
 
     def _add_transition(self, source, target, symbols, output=None, x=0, y=0, by=By.NAME):
         if isinstance(symbols, list):
@@ -192,10 +220,7 @@ class Automaton:
         self.inputs.append(simulation_input)
 
     def set_initial_state(self, identifier, by=By.NAME):
-        if by == By.NAME:
-            self.initial_state = self.states[identifier]
-        elif by == By.ID:
-            self.initial_state = next(state for state in self.states.values() if state.id == identifier)
+        self.initial_state = self._get_state(identifier, by)
         self.current_state = self.initial_state
 
     def check_automaton(self):
