@@ -243,6 +243,7 @@ class DPDA(Automaton):
         else:
             bottom_marker = self._validate_stack_tokens([bottom_marker])[0]
         self.bottom_marker = bottom_marker
+        self._configured_initial_stack = tuple(self.initial_stack)
         self.stack: List[str] = self.initial_stack.copy()
         self.stack_alphabet: Set[str] = set(self.initial_stack)  # Initialize with a bottom marker
         if self.bottom_marker is not None:
@@ -281,6 +282,19 @@ class DPDA(Automaton):
                 raise TransitionValidationError(
                     f"Stack symbol must be hashable: {token!r}") from error
         return materialized
+
+    def _prepare_initial_stack_run(self):
+        self.current_state = self.initial_state
+        self.stack = list(self._configured_initial_stack)
+        try:
+            initial_stack = DPDA._validate_stack_tokens(self.initial_stack)
+        except TransitionValidationError:
+            self.initial_stack = list(self._configured_initial_stack)
+            raise
+        self.initial_stack = list(initial_stack)
+        self._configured_initial_stack = tuple(initial_stack)
+        self.stack = list(initial_stack)
+        self.stack_alphabet.update(initial_stack)
 
     def add_transition(self, source: str, target: str, symbol: Union[List[str], str],
             stack_symbol: Union[List[str], str], stack_push: Union[List[str],
@@ -464,9 +478,7 @@ class DPDA(Automaton):
             require_empty_stack: Override default empty stack requirement
         """
 
-        self.current_state = self.initial_state
-        self._validate_stack_tokens(self.initial_stack)
-        self.stack = self.initial_stack.copy()
+        self._prepare_initial_stack_run()
         tokens, bookkeeping_key = normalize_finite_input(simulation_input)
         mode = self._resolve_acceptance_mode(
             acceptance_mode, require_empty_stack)
@@ -547,6 +559,7 @@ class NPDA(Automaton):
         else:
             bottom_marker = DPDA._validate_stack_tokens([bottom_marker])[0]
         self.bottom_marker = bottom_marker
+        self._configured_initial_stack = tuple(self.initial_stack)
         self.stack = self.initial_stack.copy()
         self.stack_alphabet = set(self.initial_stack)
         if self.bottom_marker is not None:
@@ -698,9 +711,10 @@ class NPDA(Automaton):
             self, simulation_input: str, require_empty_stack=None,
             acceptance_mode=None, max_configurations=None) -> SimulationResult:
         self.current_state = self.initial_state
-        self.stack = self.initial_stack.copy()
+        self.stack = list(self._configured_initial_stack)
         self.current_states = {(self.initial_state, tuple(self.stack))}
-        DPDA._validate_stack_tokens(self.initial_stack)
+        DPDA._prepare_initial_stack_run(self)
+        self.current_states = {(self.initial_state, tuple(self.stack))}
         tokens, bookkeeping_key = normalize_finite_input(simulation_input)
         mode = self._resolve_acceptance_mode(
             acceptance_mode, require_empty_stack)
