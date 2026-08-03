@@ -91,7 +91,7 @@ class NFA(Automaton):
         super().__init__(name, description, 'NFA')
 
     # Add epsilon transitions for non-deterministic automata
-    def add_epsilon_transition(self, source, target, by=By.NAME):
+    def add_epsilon_transition(self, source, target, by=By.NAME, x=0, y=0):
         """
         Adds an epsilon (ε) transition between two states.
 
@@ -101,6 +101,11 @@ class NFA(Automaton):
             by (By, optional): The attribute to use for identifying states
                                (By.NAME or By.ID). Defaults to By.NAME.
         """
+        for coordinate_name, coordinate in (("x", x), ("y", y)):
+            if (not isinstance(coordinate, Real) or isinstance(coordinate, bool)
+                    or not math.isfinite(coordinate)):
+                raise TransitionValidationError(
+                    f"Transition {coordinate_name} must be a finite number")
         source_state, target_state = self._get_source_and_target(by, source, target)
 
         existing = source_state.transitions.get("", [])
@@ -108,7 +113,7 @@ class NFA(Automaton):
             raise DuplicateTransitionError(
                 "Exact duplicate NFA epsilon transition")
 
-        transition = Transition("", source_state, target_state)
+        transition = Transition("", source_state, target_state, x, y)
 
         if "" not in source_state.transitions:
             source_state.transitions[""] = []
@@ -307,7 +312,8 @@ class DPDA(Automaton):
     def add_transition(self, source: str, target: str, symbol: Union[List[str], str],
             stack_symbol: Union[List[str], str], stack_push: Union[List[str],
             Tuple[Callable[..., any], Union[int, dict]]], by: By=By.NAME,
-            mapping_type: MappingType = MappingType.ONE_TO_ONE) -> None:
+            mapping_type: MappingType = MappingType.ONE_TO_ONE,
+            x=0, y=0) -> None:
         """
         Adds a transition to the DPDA.
 
@@ -340,6 +346,11 @@ class DPDA(Automaton):
             # pop 'Z', push 'A' then 'Z', and go to 'q1'.
             dpda.add_transition('q1', 'q1', 'a', 'Z', ['A', 'Z'])
         """
+        for coordinate_name, coordinate in (("x", x), ("y", y)):
+            if (not isinstance(coordinate, Real) or isinstance(coordinate, bool)
+                    or not math.isfinite(coordinate)):
+                raise TransitionValidationError(
+                    f"Transition {coordinate_name} must be a finite number")
         source_state, target_state = self._get_source_and_target(
             by, source, target)
         symbols = list(symbol) if isinstance(symbol, list) else [symbol]
@@ -399,7 +410,7 @@ class DPDA(Automaton):
         transitions = [
             PDATransition(
                 input_symbol, source_state, target_state, guard,
-                list(push_symbols))
+                list(push_symbols), x, y)
             for input_symbol, guard in pending
         ]
         for (input_symbol, guard), transition in zip(pending, transitions):
@@ -595,7 +606,13 @@ class NPDA(Automaton):
     def add_transition(self, source: str, target: str, symbol: Union[str, List[str]],
                        stack_symbol: Union[str, List[str]], stack_push: Union[List[str],
             Tuple[Callable[..., any], Union[int, dict]]], by=By.NAME,
-                       mapping_type: MappingType=MappingType.ONE_TO_ONE) -> None:
+                       mapping_type: MappingType=MappingType.ONE_TO_ONE,
+                       x=0, y=0) -> None:
+        for coordinate_name, coordinate in (("x", x), ("y", y)):
+            if (not isinstance(coordinate, Real) or isinstance(coordinate, bool)
+                    or not math.isfinite(coordinate)):
+                raise TransitionValidationError(
+                    f"Transition {coordinate_name} must be a finite number")
         source_state, target_state = self._get_source_and_target(
             by, source, target)
         symbols = list(symbol) if isinstance(symbol, list) else [symbol]
@@ -663,7 +680,7 @@ class NPDA(Automaton):
 
         transitions = [
             PDATransition(input_symbol, source_state, target_state, guard,
-                          list(push_symbols))
+                          list(push_symbols), x, y)
             for input_symbol, guard, _, _ in pending
         ]
         for transition in transitions:

@@ -6,6 +6,10 @@ class AutomataValidationError(AutomataError, ValueError):
     """Base class for validation failures."""
 
 
+class FlaciValidationError(AutomataValidationError):
+    """Raised when FLACI data cannot be safely serialized or loaded."""
+
+
 class InvalidStateError(AutomataValidationError):
     """Raised when a state name or ID is invalid."""
 

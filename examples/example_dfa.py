@@ -1,8 +1,4 @@
-import json
-import re
-
 from automata.automata_classes import DFA
-from automata.serialize.automaton_template import create_file, automaton_python
 
 """
 DFA example
@@ -48,6 +44,4 @@ test4 = ['1', '0', '1', '0', '1', '1']
 result = dfa.process_input(test2)
 print(f"Result: {result}")
 
-
-code = automaton_python(dfa)
-create_file(code, 'even_binary_number_dfa')
+# Serialization is available through explicit-path APIs in automata.serialize.

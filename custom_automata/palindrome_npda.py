@@ -41,4 +41,5 @@ NKA.add_transition("2", "3", "", "|", ['|'], By.ID)
 
 print(NKA.process_input("RelieffeileS"))  # Should print True
 
-export_to_flaci(NKA)
+if __name__ == "__main__":
+    export_to_flaci(NKA, "PalindromeNKA.json")
