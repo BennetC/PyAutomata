@@ -15,7 +15,7 @@ from automata.state import (
     MooreState,
     validate_state_identity,
 )
-from automata.simulation import SimulationResult
+from automata.simulation import SimulationResult, normalize_finite_input
 from automata.transition import Transition, MealyTransition
 
 
@@ -57,20 +57,21 @@ class Automaton:
 
     def process_input(self, simulation_input):
         self.current_state = self.initial_state
+        tokens, bookkeeping_key = normalize_finite_input(simulation_input)
         output = []
         steps = 0
 
         if self.type == "MOORE":
             output.append(self.current_state.output)
 
-        for symbol in simulation_input:
+        for symbol in tokens:
             if symbol not in self.alphabet:
                 return self._finish_finite_result(
-                    simulation_input, False, output, steps, "invalid_symbol")
+                    bookkeeping_key, False, output, steps, "invalid_symbol")
             transition = self.current_state.transitions.get(symbol)
             if not transition:
                 return self._finish_finite_result(
-                    simulation_input, False, output, steps,
+                    bookkeeping_key, False, output, steps,
                     "missing_transition")
             if self.type == "MEALY":
                 output.append(transition.output)
@@ -84,10 +85,10 @@ class Automaton:
         else:
             accepted = True
         return self._finish_finite_result(
-            simulation_input, accepted, output, steps, "halted")
+            bookkeeping_key, accepted, output, steps, "halted")
 
     def _finish_finite_result(
-            self, simulation_input, accepted, output, steps, reason):
+            self, bookkeeping_key, accepted, output, steps, reason):
         result = SimulationResult(
             accepted=accepted,
             state=self.current_state.name,
@@ -96,12 +97,12 @@ class Automaton:
             reason=reason,
         )
         if self.type == "DFA":
-            self.output[simulation_input] = {
+            self.output[bookkeeping_key] = {
                 "state": result.state,
                 "accepted": result.accepted,
             }
         else:
-            self.output[simulation_input] = {
+            self.output[bookkeeping_key] = {
                 "output": list(result.output),
                 "state": result.state,
             }

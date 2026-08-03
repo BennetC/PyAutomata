@@ -63,6 +63,29 @@ class TestDFAValidation(unittest.TestCase):
         self.assertFalse(rejected.accepted)
         self.assertTrue(accepted.accepted)
 
+    def test_token_iterables_preserve_multicharacter_symbols(self):
+        dfa = DFA()
+        dfa.add_state("start")
+        dfa.add_state("accept", is_final=True)
+        dfa.add_transition("start", "accept", "token")
+
+        generated_count = 0
+
+        def tokens():
+            nonlocal generated_count
+            generated_count += 1
+            yield "token"
+
+        for simulation_input in (["token"], ("token",), tokens()):
+            with self.subTest(input_type=type(simulation_input).__name__):
+                result = dfa.process_input(simulation_input)
+                self.assertTrue(result.accepted)
+                self.assertEqual("accept", result.state)
+                self.assertIn(("token",), dfa.output)
+        self.assertEqual(1, generated_count)
+
+        self.assertFalse(dfa.process_input("token").accepted)
+
 
 if __name__ == "__main__":
     unittest.main()

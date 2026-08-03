@@ -76,6 +76,18 @@ class TestNFA(unittest.TestCase):
         self.assertEqual({"a"}, nfa.alphabet)
         self.assertTrue(nfa.process_input("a").accepted)
 
+    def test_multicharacter_token_iterable_uses_exact_alphabet_member(self):
+        nfa = NFA()
+        nfa.add_state("start")
+        nfa.add_state("accept", is_final=True)
+        nfa.add_transition("start", "accept", "token")
+
+        result = nfa.process_input(iter(["token"]))
+
+        self.assertTrue(result.accepted)
+        self.assertEqual(("accept",), result.states)
+        self.assertIn(("token",), nfa.output)
+
 
 if __name__ == "__main__":
     unittest.main()

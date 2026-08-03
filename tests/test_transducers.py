@@ -95,6 +95,27 @@ class TestTransducerSimulationIsolation(unittest.TestCase):
         self.assertTrue(result.accepted)
         self.assertEqual((0, ""), result.output)
 
+    def test_transducers_accept_multicharacter_token_iterables(self):
+        for machine in (MOORE(), MEALY()):
+            with self.subTest(machine=machine.type):
+                if machine.type == "MOORE":
+                    machine.add_state("start", output="before")
+                    machine.add_state("target", output="after")
+                    expected_output = ("before", "after")
+                else:
+                    machine.add_state("start")
+                    machine.add_state("target")
+                    expected_output = ("emitted",)
+                machine.add_transition(
+                    "start", "target", "token", output="emitted")
+
+                result = machine.process_input(iter(["token"]))
+
+                self.assertTrue(result.accepted)
+                self.assertEqual("target", result.state)
+                self.assertEqual(expected_output, result.output)
+                self.assertIn(("token",), machine.output)
+
 
 if __name__ == "__main__":
     unittest.main()

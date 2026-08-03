@@ -9,7 +9,7 @@ transition. These are the main classes intended for user interaction.
 from typing import List, Set, Tuple, Union, Callable
 
 from automata.automaton import Automaton
-from automata.simulation import SimulationResult
+from automata.simulation import SimulationResult, normalize_finite_input
 from automata.state import By, State, AutomatonState
 from automata.transition import PDATransition, Transition, MappingType, TuringTransition
 
@@ -127,12 +127,13 @@ class NFA(Automaton):
 
         # Start with the initial state and every state reachable without input.
         self.current_states = self._epsilon_closure(self.initial_state)
+        tokens, bookkeeping_key = normalize_finite_input(simulation_input)
         steps = 0
 
-        for symbol in simulation_input:
+        for symbol in tokens:
             if symbol not in self.alphabet:
                 return self._finish_nfa_result(
-                    simulation_input, False, steps, "invalid_symbol")
+                    bookkeeping_key, False, steps, "invalid_symbol")
 
             # Get all possible next states from all current states
             next_states = set()
@@ -150,7 +151,7 @@ class NFA(Automaton):
             # If no valid transitions were found, the input is rejected
             if not next_states:
                 return self._finish_nfa_result(
-                    simulation_input, False, steps, "missing_transition")
+                    bookkeeping_key, False, steps, "missing_transition")
 
             # Include every state reachable without input after consuming the symbol.
             self.current_states = set()
@@ -164,10 +165,10 @@ class NFA(Automaton):
 
         accepted = bool(accepting_states)
         return self._finish_nfa_result(
-            simulation_input, accepted, steps, "halted")
+            bookkeeping_key, accepted, steps, "halted")
 
     def _finish_nfa_result(
-            self, simulation_input, accepted, steps, reason):
+            self, bookkeeping_key, accepted, steps, reason):
         state_names = tuple(sorted(state.name for state in self.current_states))
         result = SimulationResult(
             accepted=accepted,
@@ -175,7 +176,7 @@ class NFA(Automaton):
             steps=steps,
             reason=reason,
         )
-        self.output[simulation_input] = {
+        self.output[bookkeeping_key] = {
             "states": list(result.states),
             "accepted": result.accepted,
         }

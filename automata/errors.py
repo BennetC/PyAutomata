@@ -28,3 +28,7 @@ class TransitionValidationError(AutomataValidationError):
 
 class DuplicateTransitionError(AutomataValidationError):
     """Raised when a finite transition duplicates an existing edge."""
+
+
+class InputValidationError(AutomataValidationError):
+    """Raised when simulation input cannot be normalized safely."""
