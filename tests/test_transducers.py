@@ -14,7 +14,7 @@ class TestTransducerSimulationIsolation(unittest.TestCase):
         second = moore.process_input("a")
 
         self.assertTrue(first.accepted)
-        self.assertEqual("target", first.state)
+        self.assertEqual("target", first.final_states[0])
         self.assertEqual(("before", "after"), first.output)
         self.assertEqual(first, second)
         self.assertIsNot(first, second)
@@ -26,10 +26,10 @@ class TestTransducerSimulationIsolation(unittest.TestCase):
         mealy.add_transition("start", "target", "a", output="result")
 
         first = mealy.process_input("a")
-        self.assertEqual("target", first.state)
+        self.assertEqual("target", first.final_states[0])
         first_record = mealy.output["a"]
         second = mealy.process_input("a")
-        self.assertEqual("target", second.state)
+        self.assertEqual("target", second.final_states[0])
         self.assertEqual(("result",), second.output)
         self.assertIsNot(first_record, mealy.output["a"])
         self.assertEqual(
@@ -46,7 +46,7 @@ class TestTransducerSimulationIsolation(unittest.TestCase):
 
         result = mealy.process_input("ab")
         self.assertTrue(result.accepted)
-        self.assertEqual("target", result.state)
+        self.assertEqual("target", result.final_states[0])
         self.assertEqual(("first", "second"), result.output)
         self.assertEqual(
             {"output": ["first", "second"], "state": "target"},
@@ -63,7 +63,7 @@ class TestTransducerSimulationIsolation(unittest.TestCase):
         self.assertFalse(rejected.accepted)
         self.assertIs(mealy.initial_state, mealy.current_state)
         self.assertEqual([], mealy.output["b"]["output"])
-        self.assertEqual("target", mealy.process_input("a").state)
+        self.assertEqual(("target",), mealy.process_input("a").final_states)
 
     def test_moore_trace_includes_initial_and_all_falsy_outputs(self):
         moore = MOORE()
@@ -112,7 +112,7 @@ class TestTransducerSimulationIsolation(unittest.TestCase):
                 result = machine.process_input(iter(["token"]))
 
                 self.assertTrue(result.accepted)
-                self.assertEqual("target", result.state)
+                self.assertEqual("target", result.final_states[0])
                 self.assertEqual(expected_output, result.output)
                 self.assertIn(("token",), machine.output)
 

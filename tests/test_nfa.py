@@ -17,7 +17,7 @@ class TestNFA(unittest.TestCase):
         result = nfa.process_input("")
 
         self.assertTrue(result.accepted)
-        self.assertEqual(("accept", "middle", "start"), result.states)
+        self.assertEqual(("accept", "middle", "start"), result.final_states)
         self.assertNotIn("", nfa.alphabet)
 
     def test_epsilon_transitions_apply_before_and_after_symbol(self):
@@ -55,7 +55,7 @@ class TestNFA(unittest.TestCase):
         rejected = nfa.process_input("aa")
 
         self.assertTrue(accepted.accepted)
-        self.assertEqual(("accept", "reject"), accepted.states)
+        self.assertEqual(("accept", "reject"), accepted.final_states)
         self.assertFalse(rejected.accepted)
 
     def test_exact_duplicate_edge_is_rejected_without_losing_branching(self):
@@ -85,7 +85,7 @@ class TestNFA(unittest.TestCase):
         result = nfa.process_input(iter(["token"]))
 
         self.assertTrue(result.accepted)
-        self.assertEqual(("accept",), result.states)
+        self.assertEqual(("accept",), result.final_states)
         self.assertIn(("token",), nfa.output)
 
     def test_epsilon_exact_duplicate_is_typed_and_atomic(self):

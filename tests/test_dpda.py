@@ -109,7 +109,7 @@ class TestDPDA(unittest.TestCase):
         self.assertIs(second, dpda.last_result)
         self.assertEqual(((),), second.stacks)
         self.assertEqual(1, second.steps)
-        self.assertEqual("halted", second.reason)
+        self.assertEqual("halted", second.halt_reason)
         self.assertEqual(["|"], dpda.initial_stack)
 
     def test_working_stack_isolated_from_current_configuration(self):
@@ -207,8 +207,8 @@ class TestDPDA(unittest.TestCase):
         result = dpda.process_input("")
 
         self.assertFalse(result)
-        self.assertEqual("epsilon_cycle", result.reason)
-        self.assertEqual("loop", result.state)
+        self.assertEqual("epsilon_cycle", result.halt_reason)
+        self.assertEqual("loop", result.final_states[0])
         self.assertEqual((("|",),), result.stacks)
         self.assertEqual(1, result.steps)
 
@@ -247,7 +247,7 @@ class TestDPDA(unittest.TestCase):
                 result = dpda.process_input("a")
 
                 self.assertTrue(result)
-                self.assertEqual("accept", result.state)
+                self.assertEqual("accept", result.final_states[0])
                 self.assertEqual(2, len(dpda.states["start"].transitions))
 
     def test_each_consuming_symbol_has_at_most_one_transition(self):
@@ -270,7 +270,7 @@ class TestDPDA(unittest.TestCase):
         result = dpda.process_input("a")
 
         self.assertTrue(result)
-        self.assertEqual("left", result.state)
+        self.assertEqual("left", result.final_states[0])
 
     def test_reserved_stack_tokens_are_rejected_atomically(self):
         for initial_stack in ([None], [""]):
@@ -321,7 +321,7 @@ class TestDPDA(unittest.TestCase):
         accepted = dpda.process_input(token for token in ["token"])
 
         self.assertFalse(rejected)
-        self.assertEqual("invalid_symbol", rejected.reason)
+        self.assertEqual("invalid_symbol", rejected.halt_reason)
         self.assertTrue(accepted)
         self.assertIn(("token",), dpda.output)
 

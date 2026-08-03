@@ -205,8 +205,8 @@ class TestDeterministicMultiStackPDA(unittest.TestCase):
         result = machine.process_input(["invalid"])
 
         self.assertFalse(result)
-        self.assertEqual("invalid_symbol", result.reason)
-        self.assertEqual("after", result.state)
+        self.assertEqual("invalid_symbol", result.halt_reason)
+        self.assertEqual("after", result.final_states[0])
         self.assertEqual((("X",), ("Y",)), result.stacks)
         self.assertEqual(2, result.steps)
 
@@ -219,7 +219,7 @@ class TestDeterministicMultiStackPDA(unittest.TestCase):
         result = machine.process_input("a")
 
         self.assertFalse(result)
-        self.assertEqual("missing_transition", result.reason)
+        self.assertEqual("missing_transition", result.halt_reason)
         self.assertEqual(0, result.steps)
 
     def test_exact_epsilon_configuration_cycle_is_reported(self):
@@ -229,7 +229,7 @@ class TestDeterministicMultiStackPDA(unittest.TestCase):
         result = machine.process_input("")
 
         self.assertFalse(result)
-        self.assertEqual("epsilon_cycle", result.reason)
+        self.assertEqual("epsilon_cycle", result.halt_reason)
         self.assertEqual(1, result.steps)
 
     def test_normalized_tokens_invalid_symbols_and_fresh_results(self):
@@ -245,7 +245,7 @@ class TestDeterministicMultiStackPDA(unittest.TestCase):
         self.assertTrue(first)
         self.assertTrue(second)
         self.assertIsNot(first, second)
-        self.assertEqual("invalid_symbol", invalid.reason)
+        self.assertEqual("invalid_symbol", invalid.halt_reason)
         self.assertIs(invalid, machine.last_result)
         self.assertIsInstance(invalid.stacks, tuple)
 
@@ -315,7 +315,7 @@ class TestDeterministicMultiStackPDA(unittest.TestCase):
 
         self.assertIs(result, machine.last_result)
         self.assertEqual(result.stacks, machine.simulation_result["stacks"])
-        self.assertEqual(result.state, machine.simulation_result["state"])
+        self.assertEqual(result.final_states, machine.simulation_result["final_states"])
         self.assertEqual(result.accepted, machine.simulation_result["accepted"])
         with self.assertRaises(TypeError):
             result.stacks[0][0] = "changed"
@@ -362,8 +362,8 @@ class TestDeterministicMultiStackPDA(unittest.TestCase):
         result = machine.process_input("a")
 
         self.assertTrue(result)
-        self.assertIsNone(result.state)
-        self.assertEqual(("accept",), result.states)
+        self.assertFalse(hasattr(result, "state"))
+        self.assertEqual(("accept",), result.final_states)
         self.assertEqual(((), ("|",)), result.stacks)
         self.assertEqual(1, result.steps)
         before = list(machine.states["start"].transitions["a"])
@@ -385,7 +385,7 @@ class TestDeterministicMultiStackPDA(unittest.TestCase):
         result = machine.process_input("")
 
         self.assertTrue(result)
-        self.assertEqual(("depth_one",), result.states)
+        self.assertEqual(("depth_one",), result.final_states)
         self.assertEqual(1, result.steps)
 
     def test_nondeterministic_epsilon_then_consuming_in_insertion_order(self):
@@ -414,8 +414,8 @@ class TestDeterministicMultiStackPDA(unittest.TestCase):
         result = machine.process_input("")
 
         self.assertFalse(result)
-        self.assertEqual("exhausted", result.reason)
-        self.assertEqual((), result.states)
+        self.assertEqual("exhausted", result.halt_reason)
+        self.assertEqual(("b",), result.final_states)
         self.assertEqual(1, result.steps)
 
     def test_nondeterministic_limit_saturates_and_drains_admitted_accept(self):
@@ -430,7 +430,7 @@ class TestDeterministicMultiStackPDA(unittest.TestCase):
         result = machine.process_input("")
 
         self.assertTrue(result)
-        self.assertEqual(("accept",), result.states)
+        self.assertEqual(("accept",), result.final_states)
         self.assertEqual(1, result.steps)
 
     def test_nondeterministic_stack_growth_hits_stable_limit(self):
@@ -442,9 +442,9 @@ class TestDeterministicMultiStackPDA(unittest.TestCase):
         result = machine.process_input("")
 
         self.assertFalse(result)
-        self.assertEqual("configuration_limit", result.reason)
+        self.assertEqual("configuration_limit", result.halt_reason)
         self.assertEqual(3, result.steps)
-        self.assertEqual(("loop",), result.states)
+        self.assertEqual(("loop",), result.final_states)
 
     def test_nondeterministic_limit_one_initial_accept_and_successor_limit(self):
         accepted = MultiStackPDA(
@@ -461,9 +461,9 @@ class TestDeterministicMultiStackPDA(unittest.TestCase):
         limited.add_transition("start", "accept", "", {})
         result = limited.process_input("")
         self.assertFalse(result)
-        self.assertEqual("configuration_limit", result.reason)
+        self.assertEqual("configuration_limit", result.halt_reason)
         self.assertEqual(0, result.steps)
-        self.assertEqual(("start",), result.states)
+        self.assertEqual(("start",), result.final_states)
 
     def test_nondeterministic_all_acceptance_modes_require_every_stack(self):
         machine = MultiStackPDA(
@@ -492,9 +492,9 @@ class TestDeterministicMultiStackPDA(unittest.TestCase):
         result = machine.process_input("")
 
         self.assertFalse(result)
-        self.assertEqual("exhausted", result.reason)
-        self.assertEqual(("alpha", "zeta"), result.states)
-        self.assertIsNone(result.state)
+        self.assertEqual("exhausted", result.halt_reason)
+        self.assertEqual(("zeta",), result.final_states)
+        self.assertFalse(hasattr(result, "state"))
 
     def test_nondeterministic_per_call_limit_validation_preserves_result(self):
         machine = MultiStackPDA(deterministic=False)
@@ -528,7 +528,7 @@ class TestDeterministicMultiStackPDA(unittest.TestCase):
         result = machine.process_input("a")
 
         self.assertTrue(result)
-        self.assertEqual(("accept",), result.states)
+        self.assertEqual(("accept",), result.final_states)
         self.assertEqual((("|",), ("|",)), result.stacks)
         self.assertEqual(2, result.steps)
 
@@ -549,7 +549,7 @@ class TestDeterministicMultiStackPDA(unittest.TestCase):
         result = machine.process_input("")
 
         self.assertTrue(result)
-        self.assertEqual("halted", result.reason)
+        self.assertEqual("halted", result.halt_reason)
         self.assertEqual(3, result.steps)
 
     def test_nondeterministic_consuming_then_epsilon_accepts(self):
@@ -582,8 +582,8 @@ class TestDeterministicMultiStackPDA(unittest.TestCase):
         result = machine.process_input("a")
 
         self.assertFalse(result)
-        self.assertEqual("configuration_limit", result.reason)
-        self.assertEqual(("epsilon_accept", "start"), result.states)
+        self.assertEqual("configuration_limit", result.halt_reason)
+        self.assertEqual(("epsilon_accept",), result.final_states)
         self.assertEqual((("|", "E"), ("|",)), result.stacks)
 
     def test_nondeterministic_same_depth_accepts_use_insertion_order(self):
@@ -599,7 +599,7 @@ class TestDeterministicMultiStackPDA(unittest.TestCase):
         result = machine.process_input("")
 
         self.assertTrue(result)
-        self.assertEqual(("first",), result.states)
+        self.assertEqual(("first",), result.final_states)
         self.assertEqual((("|", "F"), ("|",)), result.stacks)
         self.assertEqual(1, result.steps)
 
@@ -616,13 +616,13 @@ class TestDeterministicMultiStackPDA(unittest.TestCase):
         result = machine.process_input(["invalid"])
 
         self.assertFalse(result)
-        self.assertIsNone(result.state)
-        self.assertEqual("invalid_symbol", result.reason)
-        self.assertEqual(("terminal",), result.states)
+        self.assertFalse(hasattr(result, "state"))
+        self.assertEqual("invalid_symbol", result.halt_reason)
+        self.assertEqual(("terminal",), result.final_states)
         self.assertEqual((("|", "X"), ("|", "Y")), result.stacks)
         self.assertEqual(2, result.steps)
         self.assertIs(result, machine.last_result)
-        self.assertEqual(result.states, machine.simulation_result["states"])
+        self.assertEqual(result.final_states, machine.simulation_result["final_states"])
         self.assertEqual(result.stacks, machine.simulation_result["stacks"])
 
     def test_nondeterministic_invalid_token_finite_cycle_has_no_terminals(self):
@@ -634,8 +634,8 @@ class TestDeterministicMultiStackPDA(unittest.TestCase):
 
         result = machine.process_input(["invalid"])
 
-        self.assertEqual("invalid_symbol", result.reason)
-        self.assertEqual((), result.states)
+        self.assertEqual("invalid_symbol", result.halt_reason)
+        self.assertEqual(("b",), result.final_states)
         self.assertEqual((("|",), ("|",)), result.stacks)
         self.assertEqual(1, result.steps)
 
@@ -678,7 +678,7 @@ class TestDeterministicMultiStackPDA(unittest.TestCase):
         machine.add_transition(
             "loop", "loop", "", {0: (None, ["X"])})
         result = machine.process_input("")
-        self.assertEqual("configuration_limit", result.reason)
+        self.assertEqual("configuration_limit", result.halt_reason)
         self.assertEqual((("|", "X", "X", "X"), ("|",)), result.stacks)
 
     def test_nondeterministic_marker_only_acceptance_modes(self):

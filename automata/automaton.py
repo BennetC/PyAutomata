@@ -49,15 +49,8 @@ class Automaton:
     def _publish_result(self, result):
         self.last_result = result
         self.simulation_result = {
-            "accepted": result.accepted,
-            "state": result.state,
-            "states": result.states,
-            "output": result.output,
-            "stacks": result.stacks,
-            "tapes": result.tapes,
-            "head_positions": result.head_positions,
-            "steps": result.steps,
-            "reason": result.reason,
+            field: getattr(result, field)
+            for field in result.__dataclass_fields__
         }
         return result
 
@@ -74,12 +67,13 @@ class Automaton:
         for symbol in tokens:
             if symbol not in self.alphabet:
                 return self._finish_finite_result(
-                    bookkeeping_key, False, output, steps, "invalid_symbol")
+                    bookkeeping_key, False, output, steps, "invalid_symbol",
+                    tokens)
             transition = self.current_state.transitions.get(symbol)
             if not transition:
                 return self._finish_finite_result(
                     bookkeeping_key, False, output, steps,
-                    "missing_transition")
+                    "missing_transition", tokens)
             if self.type == "MEALY":
                 output.append(transition.output)
             self.current_state = transition.target
@@ -92,26 +86,29 @@ class Automaton:
         else:
             accepted = True
         return self._finish_finite_result(
-            bookkeeping_key, accepted, output, steps, "halted")
+            bookkeeping_key, accepted, output, steps, "halted", tokens)
 
     def _finish_finite_result(
-            self, bookkeeping_key, accepted, output, steps, reason):
+            self, bookkeeping_key, accepted, output, steps, reason, tokens):
         result = SimulationResult(
             accepted=accepted,
-            state=self.current_state.name,
-            output=tuple(output),
+            halt_reason=reason,
+            final_states=(self.current_state.name,),
+            input_tokens=tokens,
+            consumed=steps,
+            output=(tuple(output) if self.type in {"MOORE", "MEALY"}
+                    else ()),
             steps=steps,
-            reason=reason,
         )
         if self.type == "DFA":
             self.output[bookkeeping_key] = {
-                "state": result.state,
+                "state": result.final_states[0],
                 "accepted": result.accepted,
             }
         else:
             self.output[bookkeeping_key] = {
                 "output": list(result.output),
-                "state": result.state,
+                "state": result.final_states[0],
             }
         return self._publish_result(result)
 

@@ -165,7 +165,7 @@ class NFA(Automaton):
         for symbol in tokens:
             if symbol not in self.alphabet:
                 return self._finish_nfa_result(
-                    bookkeeping_key, False, steps, "invalid_symbol")
+                    bookkeeping_key, False, steps, "invalid_symbol", tokens)
 
             # Get all possible next states from all current states
             next_states = set()
@@ -183,7 +183,7 @@ class NFA(Automaton):
             # If no valid transitions were found, the input is rejected
             if not next_states:
                 return self._finish_nfa_result(
-                    bookkeeping_key, False, steps, "missing_transition")
+                    bookkeeping_key, False, steps, "missing_transition", tokens)
 
             # Include every state reachable without input after consuming the symbol.
             self.current_states = set()
@@ -197,19 +197,21 @@ class NFA(Automaton):
 
         accepted = bool(accepting_states)
         return self._finish_nfa_result(
-            bookkeeping_key, accepted, steps, "halted")
+            bookkeeping_key, accepted, steps, "halted", tokens)
 
     def _finish_nfa_result(
-            self, bookkeeping_key, accepted, steps, reason):
+            self, bookkeeping_key, accepted, steps, reason, tokens):
         state_names = tuple(sorted(state.name for state in self.current_states))
         result = SimulationResult(
             accepted=accepted,
-            states=state_names,
+            halt_reason=reason,
+            final_states=state_names,
+            input_tokens=tokens,
+            consumed=steps,
             steps=steps,
-            reason=reason,
         )
         self.output[bookkeeping_key] = {
-            "states": list(result.states),
+            "states": list(result.final_states),
             "accepted": result.accepted,
         }
         return self._publish_result(result)
@@ -520,7 +522,7 @@ class DPDA(Automaton):
             if configuration in seen:
                 reason = "epsilon_cycle"
                 return self._finish_dpda_result(
-                    bookkeeping_key, False, steps, reason)
+                    bookkeeping_key, False, steps, reason, tokens, input_pos)
             seen.add(configuration)
 
             transition = self._find_dpda_transition("")
@@ -534,11 +536,13 @@ class DPDA(Automaton):
             symbol = tokens[input_pos]
             if symbol not in self.alphabet:
                 return self._finish_dpda_result(
-                    bookkeeping_key, False, steps, "invalid_symbol")
+                    bookkeeping_key, False, steps, "invalid_symbol",
+                    tokens, input_pos)
             transition = self._find_dpda_transition(symbol)
             if transition is None:
                 return self._finish_dpda_result(
-                    bookkeeping_key, False, steps, "missing_transition")
+                    bookkeeping_key, False, steps, "missing_transition",
+                    tokens, input_pos)
             self._apply_dpda_transition(transition)
             input_pos += 1
             steps += 1
@@ -552,19 +556,21 @@ class DPDA(Automaton):
         else:
             accepted = final_state and empty_stack
         return self._finish_dpda_result(
-            bookkeeping_key, accepted, steps, reason)
+            bookkeeping_key, accepted, steps, reason, tokens, input_pos)
 
     def _finish_dpda_result(
-            self, bookkeeping_key, accepted, steps, reason):
+            self, bookkeeping_key, accepted, steps, reason, tokens, consumed):
         result = SimulationResult(
             accepted=accepted,
-            state=self.current_state.name,
+            halt_reason=reason,
+            final_states=(self.current_state.name,),
+            input_tokens=tokens,
+            consumed=consumed,
             stacks=(tuple(self.stack),),
             steps=steps,
-            reason=reason,
         )
         self.output[bookkeeping_key] = {
-            "state": result.state,
+            "state": result.final_states[0],
             "accepted": result.accepted,
             "stack": result.stacks[0],
         }
@@ -770,7 +776,8 @@ class NPDA(Automaton):
                 return self._finish_npda_result(
                     bookkeeping_key, False, self.initial_state,
                     tuple(self.initial_stack), 0, "invalid_symbol",
-                    self.current_states)
+                    {(self.initial_state, 0, tuple(self.initial_stack), 0)},
+                    tokens, 0)
 
         start = (self.initial_state, 0, tuple(self.initial_stack), 0)
         queue = deque([start])
@@ -781,11 +788,13 @@ class NPDA(Automaton):
         max_depth = 0
         diagnostic_state = self.initial_state
         diagnostic_stack = tuple(self.initial_stack)
+        diagnostic_index = 0
 
         while queue:
             state, input_index, stack, depth = queue.popleft()
             max_depth = max(max_depth, depth)
             diagnostic_state, diagnostic_stack = state, stack
+            diagnostic_index = input_index
             self.current_state = state
             self.stack = list(stack)
             self.current_states = {(state, stack)}
@@ -793,7 +802,7 @@ class NPDA(Automaton):
                     state, input_index, len(tokens), stack, mode):
                 return self._finish_npda_result(
                     bookkeeping_key, True, state, stack, depth, "halted",
-                    {(state, stack)})
+                    {(state, input_index, stack, depth)}, tokens, input_index)
 
             candidates = [("", input_index)]
             if input_index < len(tokens):
@@ -813,17 +822,19 @@ class NPDA(Automaton):
                         continue
                     if limit is not None and len(visited) >= limit:
                         if not saturated:
-                            cutoff.add((state, stack))
+                            cutoff.add((state, input_index, stack, depth))
                             cutoff.update(
-                                (queued_state, queued_stack)
-                                for queued_state, _, queued_stack, _ in queue)
+                                (queued_state, queued_index, queued_stack,
+                                 queued_depth)
+                                for queued_state, queued_index, queued_stack,
+                                queued_depth in queue)
                         saturated = True
                         continue
                     visited.add(key)
                     queue.append((transition.target, next_index,
                                   tuple(new_stack), depth + 1))
             if not produced:
-                terminal.add((state, stack))
+                terminal.add((state, input_index, stack, depth))
 
         if saturated:
             configurations = cutoff
@@ -832,35 +843,38 @@ class NPDA(Automaton):
             configurations = terminal
             reason = "exhausted"
         if configurations:
-            selected_state, selected_stack = min(
+            selected_state, selected_index, selected_stack, selected_depth = max(
                 configurations,
-                key=lambda config: (config[0].name, repr(config[1])))
+                key=lambda config: (
+                    config[1], config[3], config[0].name, repr(config[2])))
         else:
             selected_state, selected_stack = (
                 diagnostic_state, diagnostic_stack)
+            selected_index = diagnostic_index
+            selected_depth = max_depth
         return self._finish_npda_result(
             bookkeeping_key, False, selected_state, selected_stack,
-            max_depth, reason, configurations)
+            selected_depth, reason, configurations, tokens, selected_index)
 
     def _finish_npda_result(
             self, bookkeeping_key, accepted, selected_state,
-            selected_stack, steps, reason, configurations):
+            selected_stack, steps, reason, configurations, tokens, consumed):
         self.current_state = selected_state
         self.stack = list(selected_stack)
-        self.current_states = set(configurations)
-        states = tuple(sorted({state.name for state, _ in configurations}))
+        self.current_states = {(selected_state, selected_stack)}
         result = SimulationResult(
             accepted=accepted,
-            state=None,
-            states=states,
+            halt_reason=reason,
+            final_states=(selected_state.name,),
+            input_tokens=tokens,
+            consumed=consumed,
             stacks=(tuple(selected_stack),),
             steps=steps,
-            reason=reason,
         )
         self.output[bookkeeping_key] = {
-            "states": result.states,
+            "states": result.final_states,
             "accepted": result.accepted,
-            "stack": result.stacks[0],
+            "stack": tuple(selected_stack),
         }
         return self._publish_result(result)
 
@@ -985,16 +999,17 @@ class Turing(Automaton):
         while True:
             if self.current_state.is_final:
                 return self._finish_turing_result(
-                    bookkeeping_key, True, iteration, "halted")
+                    bookkeeping_key, True, iteration, "halted", tokens)
             tape_symbol = self.tape[self.head_position]
             transition = self.current_state.transitions.get(tape_symbol)
             if not transition:
                 return self._finish_turing_result(
                     bookkeeping_key, False, iteration,
-                    "missing_transition")
+                    "missing_transition", tokens)
             if iteration >= max_iterations:
                 return self._finish_turing_result(
-                    bookkeeping_key, False, iteration, "max_iterations")
+                    bookkeeping_key, False, iteration, "max_iterations",
+                    tokens)
 
             self.tape[self.head_position] = transition.tape_write
             self.head_position += 1 if transition.move == 'R' else -1 if transition.move == 'L' else 0
@@ -1009,17 +1024,19 @@ class Turing(Automaton):
             iteration += 1
 
     def _finish_turing_result(
-            self, bookkeeping_key, accepted, steps, reason):
+            self, bookkeeping_key, accepted, steps, reason, tokens):
         result = SimulationResult(
             accepted=accepted,
-            state=self.current_state.name,
+            halt_reason=reason,
+            final_states=(self.current_state.name,),
+            input_tokens=tokens,
+            consumed=len(tokens),
             tapes=(tuple(self.tape),),
             head_positions=(self.head_position,),
             steps=steps,
-            reason=reason,
         )
         self.output[bookkeeping_key] = {
-            "state": result.state,
+            "state": result.final_states[0],
             "accepted": result.accepted,
             "tape": result.tapes[0],
             "head_position": result.head_positions[0],
@@ -1280,7 +1297,8 @@ class MultiStackPDA(Automaton):
                 tuple(tuple(stack) for stack in self.stacks))
             if configuration in seen:
                 return self._finish_multistack_result(
-                    bookkeeping_key, False, steps, "epsilon_cycle")
+                    bookkeeping_key, False, steps, "epsilon_cycle",
+                    tokens, input_index)
             seen.add(configuration)
 
             transition = self._find_multistack_transition("")
@@ -1291,13 +1309,14 @@ class MultiStackPDA(Automaton):
             if input_index < len(tokens):
                 if tokens[input_index] not in self.alphabet:
                     return self._finish_multistack_result(
-                        bookkeeping_key, False, steps, "invalid_symbol")
+                        bookkeeping_key, False, steps, "invalid_symbol",
+                        tokens, input_index)
                 transition = self._find_multistack_transition(
                     tokens[input_index])
                 if transition is None:
                     return self._finish_multistack_result(
                         bookkeeping_key, False, steps,
-                        "missing_transition")
+                        "missing_transition", tokens, input_index)
                 self._apply_multistack_transition(transition)
                 input_index += 1
                 steps += 1
@@ -1313,7 +1332,7 @@ class MultiStackPDA(Automaton):
         else:
             accepted = final_state and empty_stacks
         return self._finish_multistack_result(
-            bookkeeping_key, accepted, steps, "halted")
+            bookkeeping_key, accepted, steps, "halted", tokens, input_index)
 
     def _configuration_accepts_multistack(
             self, state, input_index, input_length, stacks, mode):
@@ -1356,18 +1375,21 @@ class MultiStackPDA(Automaton):
         max_depth = 0
         diagnostic_state = self.initial_state
         diagnostic_stacks = initial_stacks
+        diagnostic_index = 0
 
         while queue:
             state, input_index, stacks, depth = queue.popleft()
             max_depth = max(max_depth, depth)
             diagnostic_state, diagnostic_stacks = state, stacks
+            diagnostic_index = input_index
             self.current_state = state
             self.stacks = [list(stack) for stack in stacks]
             if self._configuration_accepts_multistack(
                     state, input_index, len(tokens), stacks, mode):
                 return self._finish_nondeterministic_multistack_result(
                     bookkeeping_key, True, state, stacks, depth,
-                    "halted", {(state, stacks)})
+                    "halted", {(state, input_index, stacks, depth)}, tokens,
+                    input_index)
 
             candidates = [("", input_index)]
             if input_index < len(tokens):
@@ -1390,10 +1412,12 @@ class MultiStackPDA(Automaton):
                         continue
                     if limit is not None and len(visited) >= limit:
                         if not saturated:
-                            cutoff.add((state, stacks))
+                            cutoff.add((state, input_index, stacks, depth))
                             cutoff.update(
-                                (queued_state, queued_stacks)
-                                for queued_state, _, queued_stacks, _ in queue)
+                                (queued_state, queued_index, queued_stacks,
+                                 queued_depth)
+                                for queued_state, queued_index, queued_stacks,
+                                queued_depth in queue)
                         saturated = True
                         continue
                     admitted = True
@@ -1401,7 +1425,7 @@ class MultiStackPDA(Automaton):
                     queue.append((transition.target, next_index,
                                   next_stacks, depth + 1))
             if not applicable:
-                terminal.add((state, stacks))
+                terminal.add((state, input_index, stacks, depth))
 
         if saturated:
             configurations = cutoff
@@ -1410,49 +1434,53 @@ class MultiStackPDA(Automaton):
             configurations = terminal
             reason = "invalid_symbol" if invalid_symbol else "exhausted"
         if configurations:
-            selected_state, selected_stacks = min(
+            selected_state, selected_index, selected_stacks, selected_depth = max(
                 configurations,
                 key=lambda config: (
-                    config[0].name, repr(config[1])))
+                    config[1], config[3], config[0].name, repr(config[2])))
         else:
             selected_state, selected_stacks = (
                 diagnostic_state, diagnostic_stacks)
+            selected_index = diagnostic_index
+            selected_depth = max_depth
         return self._finish_nondeterministic_multistack_result(
             bookkeeping_key, False, selected_state, selected_stacks,
-            max_depth, reason, configurations)
+            selected_depth, reason, configurations, tokens, selected_index)
 
     def _finish_nondeterministic_multistack_result(
             self, bookkeeping_key, accepted, selected_state,
-            selected_stacks, steps, reason, configurations):
+            selected_stacks, steps, reason, configurations, tokens, consumed):
         self.current_state = selected_state
         self.stacks = [list(stack) for stack in selected_stacks]
-        states = tuple(sorted({state.name for state, _ in configurations}))
         result = SimulationResult(
             accepted=accepted,
-            state=None,
-            states=states,
-            stacks=selected_stacks,
+            halt_reason=reason,
+            final_states=(selected_state.name,),
+            input_tokens=tokens,
+            consumed=consumed,
+            stacks=tuple(tuple(stack) for stack in selected_stacks),
             steps=steps,
-            reason=reason,
         )
         self.output[bookkeeping_key] = {
-            "states": result.states,
+            "states": result.final_states,
             "accepted": result.accepted,
-            "stacks": result.stacks,
+            "stacks": tuple(tuple(stack) for stack in selected_stacks),
         }
         return self._publish_result(result)
 
     def _finish_multistack_result(
-            self, bookkeeping_key, accepted, steps, reason):
+            self, bookkeeping_key, accepted, steps, reason, tokens, consumed):
         result = SimulationResult(
             accepted=accepted,
-            state=self.current_state.name,
+            halt_reason=reason,
+            final_states=(self.current_state.name,),
+            input_tokens=tokens,
+            consumed=consumed,
             stacks=tuple(tuple(stack) for stack in self.stacks),
             steps=steps,
-            reason=reason,
         )
         self.output[bookkeeping_key] = {
-            "state": result.state,
+            "state": result.final_states[0],
             "accepted": result.accepted,
             "stacks": result.stacks,
         }
@@ -1548,17 +1576,18 @@ class MultiTapeTuring(Automaton):
         while True:
             if self.current_state.is_final:
                 return self._finish_multitape_result(
-                    bookkeeping_key, True, steps, "halted")
+                    bookkeeping_key, True, steps, "halted", tokens)
             read_vector = tuple(
                 tape[head] for tape, head
                 in zip(self.tapes, self.head_positions))
             transition = self.current_state.transitions.get(read_vector)
             if transition is None:
                 return self._finish_multitape_result(
-                    bookkeeping_key, False, steps, "missing_transition")
+                    bookkeeping_key, False, steps, "missing_transition",
+                    tokens)
             if steps >= max_iterations:
                 return self._finish_multitape_result(
-                    bookkeeping_key, False, steps, "max_iterations")
+                    bookkeeping_key, False, steps, "max_iterations", tokens)
 
             for index, write in enumerate(transition.tape_writes):
                 self.tapes[index][self.head_positions[index]] = write
@@ -1576,17 +1605,19 @@ class MultiTapeTuring(Automaton):
             steps += 1
 
     def _finish_multitape_result(
-            self, bookkeeping_key, accepted, steps, reason):
+            self, bookkeeping_key, accepted, steps, reason, tokens):
         result = SimulationResult(
             accepted=accepted,
-            state=self.current_state.name,
+            halt_reason=reason,
+            final_states=(self.current_state.name,),
+            input_tokens=tokens,
+            consumed=len(tokens),
             tapes=tuple(tuple(tape) for tape in self.tapes),
             head_positions=tuple(self.head_positions),
             steps=steps,
-            reason=reason,
         )
         self.output[bookkeeping_key] = {
-            "state": result.state,
+            "state": result.final_states[0],
             "accepted": result.accepted,
             "tapes": result.tapes,
             "head_positions": result.head_positions,

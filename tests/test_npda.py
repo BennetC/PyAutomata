@@ -32,8 +32,7 @@ class TestNPDA(unittest.TestCase):
         self.assertTrue(second)
         self.assertIsNot(first, second)
         self.assertIs(second, npda.last_result)
-        self.assertIsNone(second.state)
-        self.assertEqual(("accept",), second.states)
+        self.assertEqual(("accept",), second.final_states)
         self.assertEqual(((),), second.stacks)
         self.assertEqual(1, second.steps)
 
@@ -46,7 +45,7 @@ class TestNPDA(unittest.TestCase):
         result = npda.process_input("a")
 
         self.assertTrue(result)
-        self.assertIsNone(result.state)
+        self.assertEqual(("done",), result.final_states)
         self.assertEqual(1, result.steps)
 
     def test_acceptance_modes_and_legacy_override(self):
@@ -148,7 +147,7 @@ class TestNPDA(unittest.TestCase):
         npda.add_transition("start", "accept", "token", "|", [])
 
         self.assertTrue(npda.process_input(["token"]))
-        self.assertEqual("invalid_symbol", npda.process_input("token").reason)
+        self.assertEqual("invalid_symbol", npda.process_input("token").halt_reason)
         self.assertNotIn("", npda.alphabet)
 
     def test_invalid_input_preserves_last_result_and_resets_configuration(self):
@@ -173,9 +172,10 @@ class TestNPDA(unittest.TestCase):
         result = npda.process_input("")
 
         self.assertFalse(result)
-        self.assertEqual("exhausted", result.reason)
+        self.assertEqual("exhausted", result.halt_reason)
         self.assertEqual(1, result.steps)
-        self.assertEqual((), result.states)
+        self.assertEqual(("b",), result.final_states)
+        self.assertEqual((("|",),), result.stacks)
 
     def test_stack_growing_epsilon_machine_hits_explicit_bound(self):
         npda = NPDA(max_configurations=4)
@@ -185,7 +185,7 @@ class TestNPDA(unittest.TestCase):
         result = npda.process_input("")
 
         self.assertFalse(result)
-        self.assertEqual("configuration_limit", result.reason)
+        self.assertEqual("configuration_limit", result.halt_reason)
         self.assertEqual(3, result.steps)
 
     def test_configuration_limit_must_be_positive_non_bool(self):
@@ -206,7 +206,7 @@ class TestNPDA(unittest.TestCase):
 
         self.assertTrue(initial_result)
         self.assertEqual(0, initial_result.steps)
-        self.assertEqual(("start",), initial_result.states)
+        self.assertEqual(("start",), initial_result.final_states)
 
         limited = NPDA(max_configurations=1)
         limited.add_state("start")
@@ -215,9 +215,9 @@ class TestNPDA(unittest.TestCase):
         limited_result = limited.process_input("")
 
         self.assertFalse(limited_result)
-        self.assertEqual("configuration_limit", limited_result.reason)
+        self.assertEqual("configuration_limit", limited_result.halt_reason)
         self.assertEqual(0, limited_result.steps)
-        self.assertEqual(("start",), limited_result.states)
+        self.assertEqual(("start",), limited_result.final_states)
 
     def test_saturated_branch_does_not_hide_admitted_acceptance(self):
         npda = NPDA(max_configurations=2)
@@ -231,7 +231,7 @@ class TestNPDA(unittest.TestCase):
 
         self.assertTrue(result)
         self.assertEqual(1, result.steps)
-        self.assertEqual(("accept",), result.states)
+        self.assertEqual(("accept",), result.final_states)
 
     def test_acceptance_occurs_on_dequeue_in_shortest_bfs_order(self):
         npda = NPDA()
@@ -247,7 +247,7 @@ class TestNPDA(unittest.TestCase):
 
         self.assertTrue(result)
         self.assertEqual(1, result.steps)
-        self.assertEqual(("depth_one",), result.states)
+        self.assertEqual(("depth_one",), result.final_states)
 
     def test_invalid_per_call_options_preserve_result_and_reset(self):
         npda = self._branching_npda()
@@ -280,7 +280,7 @@ class TestNPDA(unittest.TestCase):
 
         self.assertFalse(result)
         self.assertEqual(2, result.steps)
-        self.assertEqual(("two",), result.states)
+        self.assertEqual(("two",), result.final_states)
 
     def test_callable_push_failures_are_typed_and_atomic(self):
         npda = NPDA()

@@ -35,9 +35,13 @@ published as `machine.last_result`. Validation or precondition failures raise
 typed exceptions, reset runtime state as defined for the machine, and preserve
 the prior `last_result` and `simulation_result` publication. Every run resets
 the machine's runtime configuration.
-Depending on the machine, the result fields `state`, `states`, `output`,
-`stacks`, `tapes`, `head_positions`, `steps`, and `reason` describe the halted
-configuration.
+The exact fields are `accepted`, `halt_reason`, `final_states`, `input_tokens`,
+`consumed`, `output`, `steps`, `stacks`, `tapes`, and `head_positions`.
+`final_states` is sorted, unique, and contains nonempty names. `consumed` is a
+strict nonnegative integer no greater than the input-token count. `output` is
+always an immutable tuple (empty for non-transducers); only non-applicable
+stack, tape, and head-position snapshots are `None`. Tape and head snapshots
+appear together with equal arity, and every head position addresses its tape.
 
 Repeated fresh runs can return equal but distinct result objects. `last_result`
 is authoritative only for the newest completed run: publishing a result
@@ -50,8 +54,8 @@ publication keep public runtime fields aligned with the returned snapshot.
 >>> dfa.add_state("accept", is_final=True)
 >>> dfa.add_transition("start", "accept", "go")
 >>> result = dfa.process_input(["go"])
->>> (result.accepted, bool(result), result.state, result.steps)
-(True, True, 'accept', 1)
+>>> (result.accepted, bool(result), result.final_states, result.consumed, result.steps)
+(True, True, ('accept',), 1, 1)
 >>> result is dfa.last_result
 True
 
@@ -107,6 +111,10 @@ DPDA rejects overlapping consuming/epsilon guards and terminates repeated
 epsilon configurations rather than cycling forever. NPDA uses breadth-first
 exploration, supports all three acceptance modes, and requires a positive
 non-boolean `max_configurations` when a limit is supplied.
+NPDA acceptance publishes the first accepting BFS configuration. On rejection,
+its one diagnostic snapshot is selected by greatest consumed input index,
+greatest depth, then state name and stack representation; `final_states`,
+`consumed`, `steps`, and `stacks` describe that same configuration.
 
 `MultiStackPDA` applies one guarded push operation per named or indexed stack.
 It validates the stack count, initial stacks, bottom markers, deterministic
@@ -114,6 +122,9 @@ overlap, acceptance mode, and optional configuration limit. Its result exposes
 all final stacks as immutable tuples.
 It supports deterministic and nondeterministic operation; nondeterministic
 runs breadth-first search independent multi-stack configurations.
+Deterministic results expose the direct tuple of machine stacks.
+Nondeterministic rejection uses the same greatest-index, greatest-depth,
+state/stack tie-break and publishes one correlated snapshot.
 
 ## Turing machines
 
@@ -125,6 +136,8 @@ Symbols are validated nonempty hashable values, moves are exactly `L`, `R`, or
 `N`, and an initial final state halts immediately with zero steps. Iteration
 limits are exact nonnegative non-boolean integers; step counts include only
 transitions taken. Left and right tape growth are independent and retain cells.
+For Turing machines, `consumed` equals `len(input_tokens)` on every semantic
+exit because the normalized input is loaded onto the tape before execution.
 
 `MultiTapeTuring` uses fixed-length read, write, and move vectors matching its
 positive `tape_amount`. Runtime input initializes the first tape while the

@@ -204,7 +204,7 @@ class TestMultiTapeTuring(unittest.TestCase):
         result = machine.process_input("a", max_iterations=1)
 
         self.assertFalse(result)
-        self.assertEqual("max_iterations", result.reason)
+        self.assertEqual("max_iterations", result.halt_reason)
         self.assertEqual(1, result.steps)
         self.assertEqual((("|", "x", "|"), ("|", "A")), result.tapes)
         self.assertEqual((2, 1), result.head_positions)
@@ -238,18 +238,18 @@ class TestMultiTapeTuring(unittest.TestCase):
             "start", "other", ["|", "|"], ["x", "y"], ["N", "N"])
         result = initial_final.process_input("", max_iterations=0)
         self.assertTrue(result)
-        self.assertEqual("halted", result.reason)
+        self.assertEqual("halted", result.halt_reason)
         self.assertEqual(0, result.steps)
 
         missing = self._machine().process_input("", max_iterations=0)
-        self.assertEqual("missing_transition", missing.reason)
+        self.assertEqual("missing_transition", missing.halt_reason)
 
         available = self._machine()
         available.add_state("next")
         available.add_transition(
             "start", "next", ["|", "|"], ["x", "y"], ["N", "N"])
         limited = available.process_input("", max_iterations=0)
-        self.assertEqual("max_iterations", limited.reason)
+        self.assertEqual("max_iterations", limited.halt_reason)
         self.assertEqual(0, limited.steps)
 
     def test_reached_final_ignores_outgoing_at_exhausted_budget(self):
@@ -264,8 +264,8 @@ class TestMultiTapeTuring(unittest.TestCase):
         result = machine.process_input("a", max_iterations=1)
 
         self.assertTrue(result)
-        self.assertEqual("accept", result.state)
-        self.assertEqual("halted", result.reason)
+        self.assertEqual("accept", result.final_states[0])
+        self.assertEqual("halted", result.halt_reason)
         self.assertEqual((("|", "x", "|"), ("|", "A")), result.tapes)
         self.assertEqual(1, result.steps)
 
@@ -358,11 +358,11 @@ class TestMultiTapeTuring(unittest.TestCase):
         multi_result = multi.process_input("a")
 
         self.assertEqual(single_result.accepted, multi_result.accepted)
-        self.assertEqual(single_result.state, multi_result.state)
+        self.assertEqual(single_result.final_states[0], multi_result.final_states[0])
         self.assertEqual(single_result.tapes, multi_result.tapes)
         self.assertEqual(single_result.head_positions, multi_result.head_positions)
         self.assertEqual(single_result.steps, multi_result.steps)
-        self.assertEqual(single_result.reason, multi_result.reason)
+        self.assertEqual(single_result.halt_reason, multi_result.halt_reason)
 
     def test_auto_complete_remains_unsupported(self):
         machine = self._machine()

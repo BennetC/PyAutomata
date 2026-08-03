@@ -75,55 +75,84 @@ def _materialize_nested_containers(value, field_name):
 @dataclass(frozen=True, slots=True)
 class SimulationResult:
     accepted: bool
-    state: Optional[str] = None
-    states: tuple[str, ...] = ()
+    halt_reason: str = "halted"
+    final_states: tuple[str, ...] = ()
+    input_tokens: tuple[Any, ...] = ()
+    consumed: int = 0
     output: tuple[Any, ...] = ()
-    stacks: tuple[tuple[Any, ...], ...] = ()
-    tapes: tuple[tuple[Any, ...], ...] = ()
-    head_positions: tuple[int, ...] = ()
     steps: int = 0
-    reason: Optional[str] = "halted"
+    stacks: Optional[tuple[tuple[Any, ...], ...]] = None
+    tapes: Optional[tuple[tuple[Any, ...], ...]] = None
+    head_positions: Optional[tuple[int, ...]] = None
 
     def __post_init__(self):
         if not isinstance(self.accepted, bool):
             raise TransitionValidationError(
                 "SimulationResult.accepted must be exactly bool")
-        if self.state is not None and not isinstance(self.state, str):
-            raise TransitionValidationError(
-                "SimulationResult.state must be str or None")
         if (isinstance(self.steps, bool) or not isinstance(self.steps, int) or
                 self.steps < 0):
             raise TransitionValidationError(
                 "SimulationResult.steps must be a nonnegative integer")
-        if self.reason is not None and not isinstance(self.reason, str):
+        if not isinstance(self.halt_reason, str) or self.halt_reason == "":
             raise TransitionValidationError(
-                "SimulationResult.reason must be str or None")
-        states = _materialize_container(self.states, "states")
-        if any(not isinstance(state, str) for state in states):
+                "SimulationResult.halt_reason must be a non-empty string")
+        states = _materialize_container(self.final_states, "final_states")
+        if any(not isinstance(state, str) or state == "" for state in states):
             raise TransitionValidationError(
-                "SimulationResult states must contain only strings")
-        object.__setattr__(self, "states", states)
+                "SimulationResult.final_states must contain non-empty strings")
+        object.__setattr__(self, "final_states", tuple(sorted(set(states))))
+        tokens = _materialize_container(
+            self.input_tokens, "input_tokens", reject_mapping=True)
+        for token in tokens:
+            try:
+                hash(token)
+            except TypeError as error:
+                raise TransitionValidationError(
+                    "SimulationResult.input_tokens must be hashable") from error
+            if token == "":
+                raise TransitionValidationError(
+                    "SimulationResult.input_tokens cannot contain epsilon")
+        object.__setattr__(self, "input_tokens", tokens)
+        if (isinstance(self.consumed, bool)
+                or not isinstance(self.consumed, int)
+                or self.consumed < 0 or self.consumed > len(tokens)):
+            raise TransitionValidationError(
+                "SimulationResult.consumed must be a valid token count")
         if isinstance(self.output, (Mapping, set, frozenset)):
-            output = _immutable(self.output)
+            object.__setattr__(self, "output", _immutable(self.output))
         else:
             output = _materialize_container(
                 self.output, "output", reject_mapping=False)
-            output = tuple(_immutable(item) for item in output)
-        object.__setattr__(self, "output", output)
-        object.__setattr__(
-            self, "stacks",
-            _materialize_nested_containers(self.stacks, "stacks"))
-        object.__setattr__(
-            self, "tapes",
-            _materialize_nested_containers(self.tapes, "tapes"))
-        head_positions = _materialize_container(
-            self.head_positions, "head_positions")
-        object.__setattr__(self, "head_positions", head_positions)
-        if any(
+            object.__setattr__(self, "output", tuple(
+                _immutable(item) for item in output))
+        if self.stacks is not None:
+            object.__setattr__(self, "stacks",
+                               _materialize_nested_containers(
+                                   self.stacks, "stacks"))
+        if self.tapes is not None:
+            object.__setattr__(self, "tapes",
+                               _materialize_nested_containers(
+                                   self.tapes, "tapes"))
+        if (self.tapes is None) != (self.head_positions is None):
+            raise TransitionValidationError(
+                "SimulationResult.tapes and head_positions must appear together")
+        if self.head_positions is not None:
+            head_positions = _materialize_container(
+                self.head_positions, "head_positions")
+            object.__setattr__(self, "head_positions", head_positions)
+        if self.head_positions is not None and any(
                 isinstance(position, bool) or not isinstance(position, int) or
                 position < 0 for position in self.head_positions):
             raise TransitionValidationError(
                 "SimulationResult head positions must be nonnegative integers")
+        if self.tapes is not None:
+            if len(self.tapes) != len(self.head_positions):
+                raise TransitionValidationError(
+                    "SimulationResult tape/head arity must match")
+            if any(position >= len(tape) for tape, position in zip(
+                    self.tapes, self.head_positions)):
+                raise TransitionValidationError(
+                    "SimulationResult head position must address its tape")
 
     def __bool__(self):
         return self.accepted

@@ -47,8 +47,8 @@ class TestDFAValidation(unittest.TestCase):
         result = dfa.process_input("aa")
 
         self.assertFalse(result.accepted)
-        self.assertEqual("missing_transition", result.reason)
-        self.assertEqual("final", result.state)
+        self.assertEqual("missing_transition", result.halt_reason)
+        self.assertEqual("final", result.final_states[0])
 
     def test_repeated_input_starts_from_configured_initial_state(self):
         dfa = DFA()
@@ -91,7 +91,7 @@ class TestDFAValidation(unittest.TestCase):
             with self.subTest(input_type=type(simulation_input).__name__):
                 result = dfa.process_input(simulation_input)
                 self.assertTrue(result.accepted)
-                self.assertEqual("accept", result.state)
+                self.assertEqual("accept", result.final_states[0])
                 self.assertIn(("token",), dfa.output)
         self.assertEqual(1, generated_count)
 

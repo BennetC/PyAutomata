@@ -26,17 +26,17 @@ class TestTuringResultContract(unittest.TestCase):
         result = machine.process_input("", max_iterations=0)
 
         self.assertTrue(result)
-        self.assertEqual("start", result.state)
+        self.assertEqual("start", result.final_states[0])
         self.assertEqual((("|", "|"),), result.tapes)
         self.assertEqual((1,), result.head_positions)
         self.assertEqual(0, result.steps)
-        self.assertEqual("halted", result.reason)
+        self.assertEqual("halted", result.halt_reason)
 
     def test_nonfinal_missing_transition_rejects_at_zero_steps(self):
         result = self._machine().process_input("", max_iterations=0)
 
         self.assertFalse(result)
-        self.assertEqual("missing_transition", result.reason)
+        self.assertEqual("missing_transition", result.halt_reason)
         self.assertEqual(0, result.steps)
 
     def test_zero_and_one_iteration_limits_are_exact(self):
@@ -48,10 +48,10 @@ class TestTuringResultContract(unittest.TestCase):
         zero = machine.process_input("a", max_iterations=0)
         one = machine.process_input("a", max_iterations=1)
 
-        self.assertEqual("max_iterations", zero.reason)
+        self.assertEqual("max_iterations", zero.halt_reason)
         self.assertEqual((("|", "a", "|"),), zero.tapes)
         self.assertEqual(0, zero.steps)
-        self.assertEqual("max_iterations", one.reason)
+        self.assertEqual("max_iterations", one.halt_reason)
         self.assertEqual((("|", "x", "|"),), one.tapes)
         self.assertEqual(1, one.steps)
 
@@ -67,10 +67,10 @@ class TestTuringResultContract(unittest.TestCase):
 
         self.assertTrue(result)
         self.assertEqual(1, result.steps)
-        self.assertEqual("halted", result.reason)
+        self.assertEqual("halted", result.halt_reason)
         self.assertEqual((("|", "x", "|"),), result.tapes)
         self.assertEqual((2,), result.head_positions)
-        self.assertEqual("accept", result.state)
+        self.assertEqual("accept", result.final_states[0])
 
     def test_tape_grows_on_both_sides(self):
         machine = self._machine()
