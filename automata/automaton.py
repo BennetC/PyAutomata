@@ -1,7 +1,12 @@
+import math
+from numbers import Real
+
 from automata.errors import (
+    DuplicateTransitionError,
     DuplicateStateError,
     InvalidSelectorError,
     StateNotFoundError,
+    TransitionValidationError,
 )
 from automata.state import (
     By,
@@ -149,72 +154,70 @@ class Automaton:
         raise InvalidSelectorError(f"Invalid state selector: {by!r}")
 
     def _add_transition(self, source, target, symbols, output=None, x=0, y=0, by=By.NAME):
-        if isinstance(symbols, list):
-            for symbol in symbols:
-                if symbol not in self.alphabet:
-                    self.alphabet.add(symbol)
+        source_state, target_state = self._get_source_and_target(
+            by, source, target)
+        symbol_batch = list(symbols) if isinstance(symbols, list) else [symbols]
+        if not symbol_batch:
+            raise TransitionValidationError(
+                "Transition symbol batch must not be empty")
+        for symbol in symbol_batch:
+            try:
+                hash(symbol)
+            except TypeError as error:
+                raise TransitionValidationError(
+                    f"Transition symbol must be hashable: {symbol!r}") from error
+            if symbol == "":
+                raise TransitionValidationError(
+                    "Empty transition symbols require the NFA epsilon API")
+        for coordinate_name, coordinate in (("x", x), ("y", y)):
+            if (not isinstance(coordinate, Real) or
+                    isinstance(coordinate, bool) or
+                    not math.isfinite(coordinate)):
+                raise TransitionValidationError(
+                    f"Transition {coordinate_name} must be a finite number")
+        if self.type == "MEALY":
+            try:
+                hash(output)
+            except TypeError as error:
+                raise TransitionValidationError(
+                    f"Mealy output must be hashable: {output!r}") from error
 
-            source_state, target_state = self._get_source_and_target(by, source, target)
+        pending_keys = set()
+        for symbol in symbol_batch:
+            if self.type == "NFA":
+                key = (symbol, target_state.id)
+                existing = source_state.transitions.get(symbol, [])
+                if not isinstance(existing, list):
+                    existing = [existing]
+                duplicate = any(
+                    transition.target is target_state for transition in existing)
+            else:
+                key = symbol
+                duplicate = symbol in source_state.transitions
+            if duplicate or key in pending_keys:
+                raise DuplicateTransitionError(
+                    f"Duplicate transition for symbol {symbol!r}")
+            pending_keys.add(key)
 
-            for symbol in symbols:
-                if self.type == "MEALY":
-                    if output not in self.stack_alphabet:
-                        self.stack_alphabet.add(output)
-                    transition = MealyTransition(
-                        symbol=symbol,
-                        source=source_state,
-                        target=target_state,
-                        output=output,
-                        x=x, y=y
-                    )
-                else:
-                    transition = Transition(
-                        symbol=symbol,
-                        source=source_state,
-                        target=target_state,
-                        x=x, y=y
-                    )
-
-                # For NFAs, store multiple transitions per symbol
-                if self.type == "NFA":
-                    if symbol not in source_state.transitions:
-                        source_state.transitions[symbol] = []
-                    source_state.transitions[symbol].append(transition)
-                else:
-                    # For DFAs and other types, keep the original behavior
-                    if symbol in source_state.transitions:
-                        raise ValueError(f"Duplicate transition found for symbol '{symbol}'")
-                    source_state.transitions[symbol] = transition
-
-                source_state.used_symbols.add(symbol)
-
-        else:
-            if symbols not in self.alphabet:    
-                self.alphabet.add(symbols)
-
-            source_state, target_state = self._get_source_and_target(by, source, target)
-
+        transitions = []
+        for symbol in symbol_batch:
             if self.type == "MEALY":
-                if output not in self.stack_alphabet:
-                    self.stack_alphabet.add(output)
                 transition = MealyTransition(
-                    symbols, source_state, target_state, output, x=x, y=y)
+                    symbol, source_state, target_state, output, x=x, y=y)
             else:
                 transition = Transition(
-                    symbols, source_state, target_state, x=x, y=y)
+                    symbol, source_state, target_state, x=x, y=y)
+            transitions.append((symbol, transition))
 
-            # For NFAs, store multiple transitions
+        self.alphabet.update(symbol_batch)
+        if self.type == "MEALY":
+            self.stack_alphabet.add(output)
+        for symbol, transition in transitions:
             if self.type == "NFA":
-                if symbols not in source_state.transitions:
-                    source_state.transitions[symbols] = []
-                source_state.transitions[symbols].append(transition)
+                source_state.transitions.setdefault(symbol, []).append(transition)
             else:
-                # For DFAs and other types, keep original behavior
-                if symbols in source_state.transitions:
-                    raise ValueError(f"Duplicate transition found for symbol '{symbols}'")
-                source_state.transitions[symbols] = transition
-
-            source_state.used_symbols.add(symbols)
+                source_state.transitions[symbol] = transition
+            source_state.used_symbols.add(symbol)
 
     def add_input(self, simulation_input):
         self.inputs.append(simulation_input)

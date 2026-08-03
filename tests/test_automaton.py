@@ -5,9 +5,11 @@ from automata.errors import (
     AutomataError,
     AutomataValidationError,
     DuplicateStateError,
+    DuplicateTransitionError,
     InvalidSelectorError,
     InvalidStateError,
     StateNotFoundError,
+    TransitionValidationError,
 )
 from automata.state import By, State
 
@@ -60,7 +62,9 @@ class TestStateIdentity(unittest.TestCase):
     def test_public_validation_errors_share_typed_value_error_hierarchy(self):
         for error_type in (
                 AutomataValidationError, DuplicateStateError,
-                InvalidSelectorError, InvalidStateError, StateNotFoundError):
+                DuplicateTransitionError, InvalidSelectorError,
+                InvalidStateError, StateNotFoundError,
+                TransitionValidationError):
             self.assertTrue(issubclass(error_type, AutomataError))
             self.assertTrue(issubclass(error_type, ValueError))
 
@@ -117,6 +121,59 @@ class TestStateIdentity(unittest.TestCase):
             dfa.set_initial_state("start", by=999)
 
         self.assertEqual("start", dfa.initial_state.name)
+
+
+class TestFiniteTransitionValidation(unittest.TestCase):
+    @staticmethod
+    def _dfa():
+        dfa = DFA()
+        dfa.add_state("start")
+        dfa.add_state("target")
+        return dfa
+
+    def test_invalid_symbol_batch_is_atomic(self):
+        dfa = self._dfa()
+
+        with self.assertRaises(TransitionValidationError):
+            dfa.add_transition("start", "target", ["a", []])
+
+        self.assertEqual(set(), dfa.alphabet)
+        self.assertEqual(set(), dfa.states["start"].used_symbols)
+        self.assertEqual({}, dfa.states["start"].transitions)
+
+    def test_empty_symbols_and_nonfinite_coordinates_are_atomic(self):
+        for symbols, x, y in (("", 0, 0), ("a", float("nan"), 0),
+                              ("a", 0, float("inf")), ("a", True, 0)):
+            with self.subTest(symbols=symbols, x=x, y=y):
+                dfa = self._dfa()
+                with self.assertRaises(TransitionValidationError):
+                    dfa.add_transition("start", "target", symbols, x=x, y=y)
+                self.assertEqual(set(), dfa.alphabet)
+                self.assertEqual({}, dfa.states["start"].transitions)
+
+    def test_deterministic_duplicate_batch_is_atomic(self):
+        dfa = self._dfa()
+        dfa.add_transition("start", "target", "a")
+
+        with self.assertRaises(DuplicateTransitionError):
+            dfa.add_transition("start", "target", ["b", "a"])
+
+        self.assertEqual({"a"}, dfa.alphabet)
+        self.assertEqual({"a"}, dfa.states["start"].used_symbols)
+        self.assertEqual(["a"], list(dfa.states["start"].transitions))
+
+    def test_unhashable_mealy_output_is_atomic(self):
+        mealy = MEALY()
+        mealy.add_state("start")
+        mealy.add_state("target")
+        original_output_alphabet = set(mealy.stack_alphabet)
+
+        with self.assertRaises(TransitionValidationError):
+            mealy.add_transition("start", "target", "a", output=[])
+
+        self.assertEqual(set(), mealy.alphabet)
+        self.assertEqual(original_output_alphabet, mealy.stack_alphabet)
+        self.assertEqual({}, mealy.states["start"].transitions)
 
 
 if __name__ == "__main__":

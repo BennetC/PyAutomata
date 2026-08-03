@@ -1,6 +1,7 @@
 import unittest
 
 from automata.automata_classes import NFA
+from automata.errors import DuplicateTransitionError
 
 
 class TestNFA(unittest.TestCase):
@@ -56,6 +57,24 @@ class TestNFA(unittest.TestCase):
         self.assertTrue(accepted.accepted)
         self.assertEqual(("accept", "reject"), accepted.states)
         self.assertFalse(rejected.accepted)
+
+    def test_exact_duplicate_edge_is_rejected_without_losing_branching(self):
+        nfa = NFA()
+        nfa.add_state("start")
+        nfa.add_state("left", is_final=True)
+        nfa.add_state("right", is_final=True)
+        nfa.add_transition("start", "left", "a")
+        nfa.add_transition("start", "right", "a")
+
+        with self.assertRaises(DuplicateTransitionError):
+            nfa.add_transition("start", "left", "a")
+
+        transitions = nfa.states["start"].transitions["a"]
+        self.assertEqual(
+            ["left", "right"],
+            [transition.target.name for transition in transitions])
+        self.assertEqual({"a"}, nfa.alphabet)
+        self.assertTrue(nfa.process_input("a").accepted)
 
 
 if __name__ == "__main__":

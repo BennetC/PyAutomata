@@ -20,3 +20,11 @@ class StateNotFoundError(AutomataValidationError):
 
 class InvalidSelectorError(AutomataValidationError):
     """Raised when a state lookup selector is invalid."""
+
+
+class TransitionValidationError(AutomataValidationError):
+    """Raised when finite-transition fields are invalid."""
+
+
+class DuplicateTransitionError(AutomataValidationError):
+    """Raised when a finite transition duplicates an existing edge."""
