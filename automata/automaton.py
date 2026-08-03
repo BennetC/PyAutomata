@@ -22,6 +22,9 @@ from automata.transition import Transition, MealyTransition
 
 class Automaton:
     def __init__(self, name, description, automaton_type, allow_partial=False):
+        if not isinstance(allow_partial, bool):
+            raise TransitionValidationError(
+                "allow_partial must be exactly bool")
         self.type = automaton_type
         self.name = name
         self.description = description
@@ -59,6 +62,7 @@ class Automaton:
         return result
 
     def process_input(self, simulation_input):
+        self._require_initial_state()
         self.current_state = self.initial_state
         tokens, bookkeeping_key = normalize_finite_input(simulation_input)
         output = []
@@ -112,6 +116,15 @@ class Automaton:
         return self._publish_result(result)
 
     def add_state(self, name, state_id=None, is_final=False, output=None):
+        if not isinstance(is_final, bool):
+            raise TransitionValidationError(
+                "is_final must be exactly bool")
+        if self.type == "MOORE":
+            try:
+                hash(output)
+            except TypeError as error:
+                raise TransitionValidationError(
+                    f"Moore output must be hashable: {output!r}") from error
         if state_id is None:
             used_integer_ids = {
                 state.id for state in self.states.values()
@@ -140,6 +153,40 @@ class Automaton:
         if not self.initial_state:
             self.initial_state = state
             self.current_state = state
+
+    def _require_initial_state(self):
+        if self.initial_state is None:
+            self.current_state = None
+            if self.type in {"NFA", "NPDA"}:
+                self.current_states = set()
+            if self.type in {"DPDA", "NPDA"}:
+                self.stack = list(self._configured_initial_stack)
+            if self.type == "MSPDA":
+                self.stacks = [
+                    list(stack) for stack in self._configured_initial_stacks]
+            if self.type == "Turing":
+                self.tape = [self.blank_symbol, self.blank_symbol]
+                self.head_position = 1
+            if self.type == "Multi-Tape Turing":
+                self.tapes = [
+                    [self.blank_symbol, self.blank_symbol]
+                    for _ in range(self.tape_amount)]
+                self.head_positions = [1 for _ in range(self.tape_amount)]
+            raise StateNotFoundError("Initial state is not configured")
+
+    @staticmethod
+    def _validate_bool(value, field_name):
+        if not isinstance(value, bool):
+            raise TransitionValidationError(
+                f"{field_name} must be exactly bool")
+        return value
+
+    @staticmethod
+    def _validate_optional_bool(value, field_name):
+        if value is not None and not isinstance(value, bool):
+            raise TransitionValidationError(
+                f"{field_name} must be exactly bool or None")
+        return value
 
     def _get_source_and_target(self, by, source, target):
         return self._get_state(source, by), self._get_state(target, by)
@@ -248,7 +295,8 @@ class Automaton:
                 for state, missing_symbols in incomplete_states.items()
             ]
             error_message = "\n".join(formatted_states)
-            raise ValueError(f"Automaton is incomplete:\n{error_message}")
+            raise TransitionValidationError(
+                f"Automaton is incomplete:\n{error_message}")
         return True
 
     def auto_complete(self):

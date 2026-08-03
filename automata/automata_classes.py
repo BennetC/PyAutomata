@@ -146,6 +146,7 @@ class NFA(Automaton):
             bool: True if the string is accepted, False otherwise.
         """
 
+        self._require_initial_state()
         # Start with the initial state and every state reachable without input.
         self.current_states = self._epsilon_closure(self.initial_state)
         tokens, bookkeeping_key = normalize_finite_input(simulation_input)
@@ -233,6 +234,8 @@ class DPDA(Automaton):
             require_empty_stack (bool, optional): Specifies if acceptance requires
                                                   an empty stack. Defaults to False.
         """
+        Automaton._validate_bool(
+            require_empty_stack, "require_empty_stack")
         super().__init__(name, description, 'DPDA')
         if initial_stack is None:
             initial_stack = ['|']  # Initialize with a bottom marker
@@ -458,6 +461,8 @@ class DPDA(Automaton):
                  self.stack == [self.bottom_marker]))
 
     def _resolve_acceptance_mode(self, acceptance_mode, require_empty_stack):
+        self._validate_optional_bool(
+            require_empty_stack, "require_empty_stack")
         if acceptance_mode is not None:
             return self._coerce_acceptance_mode(acceptance_mode)
         if self._acceptance_mode_explicit:
@@ -478,6 +483,7 @@ class DPDA(Automaton):
             require_empty_stack: Override default empty stack requirement
         """
 
+        self._require_initial_state()
         self._prepare_initial_stack_run()
         tokens, bookkeeping_key = normalize_finite_input(simulation_input)
         mode = self._resolve_acceptance_mode(
@@ -549,6 +555,8 @@ class NPDA(Automaton):
             self, name='NPDA', description='', initial_stack=None,
             require_empty_stack=False, acceptance_mode=None,
             bottom_marker=None, max_configurations=None):
+        Automaton._validate_bool(
+            require_empty_stack, "require_empty_stack")
         super().__init__(name, description, 'NPDA')
         if initial_stack is None:
             initial_stack = ['|']
@@ -683,6 +691,8 @@ class NPDA(Automaton):
         return limit
 
     def _resolve_acceptance_mode(self, acceptance_mode, require_empty_stack):
+        self._validate_optional_bool(
+            require_empty_stack, "require_empty_stack")
         if acceptance_mode is not None:
             return DPDA._coerce_acceptance_mode(acceptance_mode)
         if self._acceptance_mode_explicit:
@@ -710,6 +720,7 @@ class NPDA(Automaton):
     def process_input(
             self, simulation_input: str, require_empty_stack=None,
             acceptance_mode=None, max_configurations=None) -> SimulationResult:
+        self._require_initial_state()
         self.current_state = self.initial_state
         self.stack = list(self._configured_initial_stack)
         self.current_states = {(self.initial_state, tuple(self.stack))}
@@ -927,6 +938,7 @@ class Turing(Automaton):
             max_iterations=1000,
             return_steps=False
     ) -> SimulationResult:
+        self._require_initial_state()
         self.current_state = self.initial_state
         self.tape = [self.blank_symbol, self.blank_symbol]
         self.head_position = 1
@@ -989,6 +1001,8 @@ class MultiStackPDA(Automaton):
             initial_stacks: List[List[str]]=None, description='',
             require_empty_stack=False, *, acceptance_mode=None,
             bottom_markers=None, max_configurations=None):
+        Automaton._validate_bool(
+            require_empty_stack, "require_empty_stack")
         super().__init__(name, description, 'MSPDA')
         if (isinstance(stack_amount, bool) or
                 not isinstance(stack_amount, int) or stack_amount <= 0):
@@ -1192,6 +1206,8 @@ class MultiStackPDA(Automaton):
                 self.stacks, self._active_bottom_markers))
 
     def _resolve_acceptance_mode(self, acceptance_mode, require_empty_stack):
+        self._validate_optional_bool(
+            require_empty_stack, "require_empty_stack")
         if acceptance_mode is not None:
             return DPDA._coerce_acceptance_mode(acceptance_mode)
         if self._acceptance_mode_explicit:
@@ -1204,6 +1220,7 @@ class MultiStackPDA(Automaton):
     def process_input(
             self, simulation_input, require_empty_stack=None,
             acceptance_mode=None, max_configurations=None):
+        self._require_initial_state()
         self.current_state = self.initial_state
         self.stacks = [list(stack) for stack in self._configured_initial_stacks]
         initial_stacks = self._materialize_initial_stacks(self.initial_stacks)
@@ -1482,6 +1499,7 @@ class MultiTapeTuring(Automaton):
     def process_input(
             self, simulation_input, max_iterations=1000,
             return_steps=False):
+        self._require_initial_state()
         self.current_state = self.initial_state
         self.tapes = [
             [self.blank_symbol, self.blank_symbol]
