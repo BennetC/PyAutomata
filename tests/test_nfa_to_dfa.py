@@ -4,7 +4,8 @@ import unittest
 from unittest.mock import patch
 
 from automata.automata_classes import DFA, NFA
-from automata.conversion.nfa_to_dfa import create_dfa, subset_construction
+from automata.conversion.nfa_to_dfa import (
+    create_dfa, nfa_to_dfa, subset_construction)
 from automata.errors import (
     AutomataValidationError,
     TransitionValidationError,
@@ -119,8 +120,9 @@ class TestNfaToDfa(unittest.TestCase):
         fixtures.append(("unreachable state", unreachable))
 
         for label, nfa in fixtures:
-            with self.subTest(fixture=label):
-                dfa = subset_construction(nfa)
+          for allow_partial in (False, True):
+            with self.subTest(fixture=label, allow_partial=allow_partial):
+                dfa = nfa_to_dfa(nfa, allow_partial=allow_partial)
                 alphabet = tuple(sorted(nfa.alphabet))
                 self.assert_language_equal(nfa, dfa, alphabet)
 
@@ -130,9 +132,11 @@ class TestNfaToDfa(unittest.TestCase):
         multichar.add_state("accept", is_final=True)
         multichar.add_transition("start", "middle", "left")
         multichar.add_transition("middle", "accept", "right")
-        converted = subset_construction(multichar)
-        self.assert_token_language_equal(
-            multichar, converted, ("left", "right"))
+        for allow_partial in (False, True):
+            converted = nfa_to_dfa(
+                multichar, allow_partial=allow_partial)
+            self.assert_token_language_equal(
+                multichar, converted, ("left", "right"))
 
     def test_start_and_post_move_epsilon_closures_are_used(self):
         nfa = self._epsilon_branching_nfa()
@@ -289,9 +293,41 @@ class TestNfaToDfa(unittest.TestCase):
     def test_entry_points_match(self):
         nfa = self._epsilon_branching_nfa()
 
-        self.assertEqual(
-            self._graph_signature(subset_construction(nfa)),
-            self._graph_signature(create_dfa(nfa)))
+        self.assertIs(nfa_to_dfa, subset_construction)
+        self.assertIs(nfa_to_dfa, create_dfa)
+        for allow_partial in (False, True):
+            signatures = {
+                self._graph_signature(entry(nfa, allow_partial=allow_partial))
+                for entry in (nfa_to_dfa, subset_construction, create_dfa)}
+            self.assertEqual(1, len(signatures))
+
+    def test_partial_mode_omits_empty_targets_but_retains_alphabet_and_language(self):
+        nfa = self._epsilon_branching_nfa()
+        total = nfa_to_dfa(nfa)
+        partial = nfa_to_dfa(nfa, allow_partial=True)
+        self.assertFalse(total.allow_partial)
+        self.assertTrue(partial.allow_partial)
+        self.assertIn("[]", total.states)
+        self.assertNotIn("[]", partial.states)
+        self.assertEqual({"a", "b"}, partial.alphabet)
+        self.assertTrue(any(
+            set(state.transitions) != partial.alphabet
+            for state in partial.states.values()))
+        self.assert_language_equal(nfa, partial, ("a", "b"))
+
+        unused_symbol = NFA(name="retained alphabet")
+        unused_symbol.add_state("start", is_final=True)
+        unused_symbol.alphabet.update({"a", "unused"})
+        converted = nfa_to_dfa(unused_symbol, allow_partial=True)
+        self.assertEqual({"a", "unused"}, converted.alphabet)
+        self.assertEqual({}, converted.initial_state.transitions)
+
+    def test_allow_partial_requires_exact_bool_for_all_aliases(self):
+        nfa = self._epsilon_branching_nfa()
+        for entry in (nfa_to_dfa, subset_construction, create_dfa):
+            for invalid in (0, 1, None, "false", [], object()):
+                with self.subTest(entry=entry.__name__, invalid=invalid), self.assertRaises(TransitionValidationError):
+                    entry(nfa, allow_partial=invalid)
 
     def test_typed_failures_for_wrong_type_missing_initial_and_bad_target(self):
         with self.assertRaises(UnsupportedOperationError) as wrong_type:

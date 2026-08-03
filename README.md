@@ -17,7 +17,7 @@ All stable objects are imported from the package root:
 
 ```py
 >>> from automata import DFA, NFA, MOORE
->>> from automata import subset_construction, to_flaci_dict, automaton_from_flaci
+>>> from automata import nfa_to_dfa, to_flaci_dict, automaton_from_flaci
 
 ```
 
@@ -25,7 +25,7 @@ The root facade also provides selectors `By.NAME` and `By.ID`, the stack
 operation builder `Push`, and `MappingType.ONE_TO_ONE` and
 `MappingType.ALL_TO_ALL`. Its stable groups are the nine machines,
 `SimulationResult` and `AcceptanceMode`, these three helpers, public errors,
-four conversions, and four safe FLACI functions.
+five conversions, and four safe FLACI functions.
 
 ## Results and runtime input
 
@@ -148,8 +148,13 @@ one aggregate step.
 
 ## Conversions
 
-`subset_construction` and its alias `create_dfa` convert an NFA to an equivalent
-DFA without mutating the source. `convert_to_regex` and
+`nfa_to_dfa(nfa, allow_partial=False)` converts an NFA to an equivalent DFA
+without mutating the source. By default it builds the reachable total epsilon-
+closed subset construction, including the `[]` dead subset only when reachable.
+With `allow_partial=True`, empty targets and the dead subset are omitted, the
+full non-epsilon alphabet is retained, and the returned DFA has
+`allow_partial=True`. `subset_construction` and `create_dfa` are direct
+compatibility aliases with the same keyword. `convert_to_regex` and
 `AutomatonToRegexConverter` accept only DFA/NFA machines whose symbols are
 single-character strings; epsilon is supported only for NFA. A machine with no
 final states converts to `None`.
@@ -161,7 +166,7 @@ empty language, while `''` represents epsilon.
 >>> nfa.add_state("start")
 >>> nfa.add_state("final", is_final=True)
 >>> nfa.add_transition("start", "final", "a")
->>> converted = subset_construction(nfa)
+>>> converted = nfa_to_dfa(nfa)
 >>> [nfa.process_input(text).accepted == converted.process_input(text).accepted for text in ("", "a", "aa")]
 [True, True, True]
 

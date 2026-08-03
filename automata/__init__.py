@@ -15,7 +15,11 @@ from automata.conversion.convert_to_regex import (
     AutomatonToRegexConverter,
     convert_to_regex,
 )
-from automata.conversion.nfa_to_dfa import create_dfa, subset_construction
+from automata.conversion.nfa_to_dfa import (
+    create_dfa,
+    nfa_to_dfa,
+    subset_construction,
+)
 from automata.errors import (
     AutomataError,
     AutomataValidationError,
@@ -46,8 +50,8 @@ __all__ = [
     "InvalidStateError", "DuplicateStateError", "StateNotFoundError",
     "InvalidSelectorError", "TransitionValidationError",
     "DuplicateTransitionError", "InputValidationError",
-    "UnsupportedOperationError", "FlaciValidationError", "subset_construction",
-    "create_dfa",
+    "UnsupportedOperationError", "FlaciValidationError", "nfa_to_dfa",
+    "subset_construction", "create_dfa",
     "AutomatonToRegexConverter", "convert_to_regex", "to_flaci_dict",
     "automaton_from_flaci", "export_to_flaci", "load_from_flaci",
 ]

@@ -22,12 +22,12 @@ ROOT_NAMES = [
     "InvalidStateError", "DuplicateStateError", "StateNotFoundError",
     "InvalidSelectorError", "TransitionValidationError",
     "DuplicateTransitionError", "InputValidationError",
-    "UnsupportedOperationError", "FlaciValidationError", "subset_construction",
-    "create_dfa",
+    "UnsupportedOperationError", "FlaciValidationError", "nfa_to_dfa",
+    "subset_construction", "create_dfa",
     "AutomatonToRegexConverter", "convert_to_regex", "to_flaci_dict",
     "automaton_from_flaci", "export_to_flaci", "load_from_flaci",
 ]
-CONVERSION_NAMES = ["subset_construction", "create_dfa",
+CONVERSION_NAMES = ["nfa_to_dfa", "subset_construction", "create_dfa",
                     "AutomatonToRegexConverter", "convert_to_regex"]
 SERIALIZE_NAMES = ["to_flaci_dict", "automaton_from_flaci",
                    "export_to_flaci", "load_from_flaci"]
@@ -48,9 +48,9 @@ class TestPublicApi(unittest.TestCase):
             "automata.state": ["By"],
             "automata.transition": ["Push", "MappingType"],
             "automata.errors": ROOT_NAMES[14:25],
-            "automata.conversion.nfa_to_dfa": ROOT_NAMES[25:27],
-            "automata.conversion.convert_to_regex": ROOT_NAMES[27:29],
-            "automata.serialize.serialize_flaci": ROOT_NAMES[29:33],
+            "automata.conversion.nfa_to_dfa": ROOT_NAMES[25:28],
+            "automata.conversion.convert_to_regex": ROOT_NAMES[28:30],
+            "automata.serialize.serialize_flaci": ROOT_NAMES[30:34],
         }
         for module_name, names in modules.items():
             module = importlib.import_module(module_name)
@@ -92,6 +92,12 @@ class TestPublicApi(unittest.TestCase):
             self.assertEqual(set(names), set(namespace))
             for name in names:
                 self.assertIs(getattr(package, name), getattr(automata, name))
+        conversion_module = importlib.import_module(
+            "automata.conversion.nfa_to_dfa")
+        self.assertIs(automata.nfa_to_dfa, conversion_module.nfa_to_dfa)
+        self.assertIs(automata.nfa_to_dfa, conversion.nfa_to_dfa)
+        self.assertTrue(callable(automata.nfa_to_dfa))
+        self.assertFalse(hasattr(automata.nfa_to_dfa, "nfa_to_dfa"))
 
     def test_cold_import_orders_are_silent_and_side_effect_free(self):
         repository = Path(__file__).resolve().parents[1]
@@ -156,7 +162,8 @@ class TestPublicApi(unittest.TestCase):
                 d = automata.DFA(allow_partial=True); d.add_state('s'); d.add_state('f', is_final=True); d.add_transition('s','f','a')
                 assert d.process_input('a').accepted
                 n = automata.NFA(); n.add_state('s'); n.add_state('f', is_final=True); n.add_transition('s','f','a')
-                assert automata.subset_construction(n).process_input('a').accepted
+                assert automata.nfa_to_dfa(n).process_input('a').accepted
+                assert automata.nfa_to_dfa is automata.subset_construction is automata.create_dfa
                 assert automata.convert_to_regex(d)
                 assert automata.automaton_from_flaci(automata.to_flaci_dict(d)).process_input('a').accepted
                 distributions = [
