@@ -1,10 +1,12 @@
 import copy
+from collections.abc import Mapping
 from contextlib import redirect_stdout
 import io
 import json
 from numbers import Real
 from pathlib import Path
 import tempfile
+from types import MappingProxyType
 import unittest
 from unittest.mock import Mock, patch
 
@@ -367,6 +369,104 @@ class TestFlaciSerialization(unittest.TestCase):
                 self.assertEqual(
                     canonical,
                     to_flaci_dict(automaton_from_flaci(canonical)))
+
+    def test_load_accepts_fresh_mapping_variants_without_io_or_mutation(self):
+        class CustomMapping(Mapping):
+            def __init__(self, data):
+                self.data = data
+            def __getitem__(self, key):
+                return self.data[key]
+            def __iter__(self):
+                return iter(self.data)
+            def __len__(self):
+                return len(self.data)
+
+        payload = to_flaci_dict(machines()[0])
+        snapshot = copy.deepcopy(payload)
+        variants = (
+            payload, MappingProxyType(payload), CustomMapping(payload))
+        with patch.object(Path, "read_text",
+                          side_effect=AssertionError("mapping load must not read")):
+            for source in variants:
+                with self.subTest(source_type=type(source).__name__):
+                    loaded = load_from_flaci(source)
+                    self.assertEqual("DFA", loaded.type)
+                    self.assertTrue(loaded.process_input("a"))
+        self.assertEqual(snapshot, payload)
+
+    def test_load_pathlike_variants_bom_and_strings_are_paths_only(self):
+        class TextPath:
+            def __init__(self, path): self.path = path
+            def __fspath__(self): return str(self.path)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            payload = to_flaci_dict(machines()[0])
+            plain = root / "plain.json"
+            bom = root / "bom.json"
+            plain.write_text(json.dumps(payload), encoding="utf-8")
+            bom.write_text(json.dumps(payload), encoding="utf-8-sig")
+            for source in (str(plain), TextPath(plain), str(bom), TextPath(bom)):
+                with self.subTest(source=source):
+                    self.assertEqual("DFA", load_from_flaci(source).type)
+            inline = json.dumps(payload)
+            with self.assertRaises(FlaciValidationError) as raised:
+                load_from_flaci(inline)
+            self.assertIsNotNone(raised.exception.__cause__)
+            self.assertFalse((root / inline).exists())
+
+    def test_load_rejects_broken_mapping_pathlike_bytes_and_scalars_exactly(self):
+        class BrokenMapping(Mapping):
+            def __getitem__(self, key): raise RuntimeError("broken mapping")
+            def __iter__(self): raise RuntimeError("broken mapping")
+            def __len__(self): return 1
+        class BrokenPath:
+            def __fspath__(self): raise RuntimeError("broken path")
+        class BytesPath:
+            def __fspath__(self): return b"document.json"
+
+        for source, cause in (
+                (BrokenMapping(), RuntimeError), (BrokenPath(), RuntimeError),
+                (BytesPath(), TypeError), (b"document.json", None),
+                (bytearray(b"document.json"), None), (1, None),
+                (1.5, None), (None, None), ([], None)):
+            with self.subTest(source_type=type(source).__name__):
+                with self.assertRaises(FlaciValidationError) as raised:
+                    load_from_flaci(source)
+                self.assertIs(type(raised.exception), FlaciValidationError)
+                if cause is not None:
+                    self.assertIs(type(raised.exception.__cause__), cause)
+
+        class InterruptingMapping(Mapping):
+            def __getitem__(self, key): raise KeyboardInterrupt()
+            def __iter__(self): raise KeyboardInterrupt()
+            def __len__(self): return 1
+        class ExitingPath:
+            def __fspath__(self): raise SystemExit(7)
+        with self.assertRaises(KeyboardInterrupt):
+            load_from_flaci(InterruptingMapping())
+        with self.assertRaises(SystemExit) as raised:
+            load_from_flaci(ExitingPath())
+        self.assertEqual(7, raised.exception.code)
+
+    def test_load_bad_file_json_schema_and_construction_are_typed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            missing = root / "missing.json"
+            malformed = root / "malformed.json"
+            schema = root / "schema.json"
+            malformed.write_text("{not-json", encoding="utf-8")
+            schema.write_text("{}", encoding="utf-8")
+            for source in (missing, malformed, schema):
+                with self.subTest(source=source), self.assertRaises(FlaciValidationError):
+                    load_from_flaci(source)
+
+        payload = to_flaci_dict(machines()[0])
+        constructor = Mock(side_effect=RuntimeError("constructor failure"))
+        with patch.dict(flaci_module._CLASSES, {"DFA": constructor}):
+            with self.assertRaises(FlaciValidationError) as raised:
+                load_from_flaci(payload)
+        self.assertIs(type(raised.exception.__cause__), RuntimeError)
 
     def test_export_missing_parent_is_exact_failure_without_alternate_write(self):
         with tempfile.TemporaryDirectory() as directory:

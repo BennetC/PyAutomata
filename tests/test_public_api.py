@@ -202,7 +202,9 @@ class TestPublicApi(unittest.TestCase):
                 assert automata.nfa_to_dfa(n).process_input('a').accepted
                 assert automata.nfa_to_dfa is automata.subset_construction is automata.create_dfa
                 assert automata.convert_to_regex(d)
-                assert automata.automaton_from_flaci(automata.to_flaci_dict(d)).process_input('a').accepted
+                payload = automata.to_flaci_dict(d)
+                assert automata.automaton_from_flaci(payload).process_input('a').accepted
+                assert automata.load_from_flaci(payload).process_input('a').accepted
                 distributions = [
                     item for item in importlib.metadata.distributions(path=[{str(target)!r}])
                     if item.metadata['Name'] == 'PyAutomata'

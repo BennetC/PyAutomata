@@ -181,10 +181,15 @@ empty language, while `''` represents epsilon.
 ## Safe FLACI JSON
 
 The safe APIs are `to_flaci_dict`, `automaton_from_flaci`,
-`export_to_flaci(automaton, path)`, and `load_from_flaci(path)`. They support
+`export_to_flaci(automaton, path)`, and `load_from_flaci(source)`. The load
+source may be any `collections.abc.Mapping`, which is materialized without I/O
+or mutation, or an explicit `str`/`os.PathLike[str]` file path. Strings are
+always paths and are never treated as inline JSON; bytes and other scalar
+sources raise `FlaciValidationError`. They support
 DFA, NFA, Moore, Mealy, DPDA, NPDA, and single-tape Turing machines. Conversion
 validates the complete document before construction and raises
-`FlaciValidationError` for invalid JSON, schema, configuration, or unsupported
+`FlaciValidationError` for mapping materialization, path conversion, file
+reading, decoding, JSON, schema, configuration, construction, or unsupported
 machine types.
 The seven exact supported types are DFA, NFA, Moore, Mealy, DPDA, NPDA, and
 single-tape Turing; multi-stack and multi-tape machines are rejected.

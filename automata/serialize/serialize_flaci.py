@@ -1,10 +1,12 @@
 """Safe, data-only FLACI JSON serialization."""
 
 from collections import OrderedDict
+from collections.abc import Mapping
 from copy import deepcopy
 import json
 import math
 from numbers import Real
+import os
 from pathlib import Path
 
 from automata.automata_classes import DFA, DPDA, MEALY, MOORE, NFA, NPDA, Turing
@@ -400,11 +402,28 @@ def export_to_flaci(automaton, path):
         _fail("Could not write FLACI JSON", error)
 
 
-def load_from_flaci(path):
-    """Read UTF-8 or UTF-8-SIG FLACI JSON and return a validated automaton."""
+def load_from_flaci(source):
+    """Load a FLACI mapping or an explicit UTF-8 JSON file path."""
+    if isinstance(source, Mapping):
+        try:
+            document = dict(source)
+        except Exception as error:
+            _fail("Could not materialize FLACI mapping", error)
+    elif isinstance(source, (str, os.PathLike)):
+        try:
+            path_value = os.fspath(source)
+            if not isinstance(path_value, str):
+                raise TypeError("FLACI paths must resolve to strings")
+            resolved = Path(path_value).expanduser().resolve()
+            document = json.loads(
+                resolved.read_text(encoding="utf-8-sig"))
+        except Exception as error:
+            _fail("Could not read FLACI JSON", error)
+    else:
+        _fail("FLACI source must be a mapping or string path")
     try:
-        resolved = Path(path).expanduser().resolve()
-        document = json.loads(resolved.read_text(encoding="utf-8-sig"))
-    except (OSError, TypeError, ValueError, json.JSONDecodeError) as error:
-        _fail("Could not read FLACI JSON", error)
-    return automaton_from_flaci(document)
+        return automaton_from_flaci(document)
+    except FlaciValidationError:
+        raise
+    except Exception as error:
+        _fail("Could not construct FLACI automaton", error)

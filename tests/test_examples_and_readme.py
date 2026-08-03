@@ -142,7 +142,9 @@ assert callable(module.build_automaton) and callable(module.main)
             "direct compatibility aliases", "allow_partial=True",
             "full non-epsilon alphabet", "single-character", "to_flaci_dict",
             "automaton_from_flaci", "export_to_flaci(automaton, path)",
-            "load_from_flaci(path)", "UTF-8", "FlaciValidationError",
+            "load_from_flaci(source)", "collections.abc.Mapping",
+            "os.PathLike[str]", "never treated as inline JSON",
+            "UTF-8", "FlaciValidationError",
             "UnsupportedOperationError", "By.NAME", "By.ID", "Push",
             "MappingType.ONE_TO_ONE", "MappingType.ALL_TO_ALL",
             "equal but distinct", "newest completed run", "non-iterable scalar",
@@ -201,6 +203,12 @@ assert callable(module.build_automaton) and callable(module.main)
             with self.subTest(banned=banned):
                 self.assertNotIn(banned, transition_source)
                 self.assertNotIn(banned, classes_source)
+
+    def test_flaci_loader_does_not_catch_base_exception(self):
+        source = (
+            REPOSITORY / "automata" / "serialize" /
+            "serialize_flaci.py").read_text(encoding="utf-8")
+        self.assertNotIn("except BaseException", source)
 
 
 if __name__ == "__main__":
