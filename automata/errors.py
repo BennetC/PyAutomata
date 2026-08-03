@@ -32,3 +32,7 @@ class DuplicateTransitionError(AutomataValidationError):
 
 class InputValidationError(AutomataValidationError):
     """Raised when simulation input cannot be normalized safely."""
+
+
+class UnsupportedOperationError(AutomataError):
+    """Raised when an operation is undefined for a machine type."""

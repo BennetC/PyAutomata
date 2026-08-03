@@ -1,6 +1,17 @@
 import unittest
 
-from automata.automata_classes import DFA
+from automata.automata_classes import (
+    DFA,
+    DPDA,
+    MEALY,
+    MOORE,
+    MultiStackPDA,
+    MultiTapeTuring,
+    NFA,
+    NPDA,
+    Turing,
+)
+from automata.errors import UnsupportedOperationError
 
 
 class TestDFAValidation(unittest.TestCase):
@@ -85,6 +96,81 @@ class TestDFAValidation(unittest.TestCase):
         self.assertEqual(1, generated_count)
 
         self.assertFalse(dfa.process_input("token").accepted)
+
+    def test_auto_complete_adds_collision_safe_trap_and_missing_edges(self):
+        dfa = DFA()
+        dfa.add_state("start")
+        dfa.add_state("accept", is_final=True)
+        dfa.add_state("__trap__")
+        dfa.add_transition("start", "accept", "a", x=7, y=8)
+        original_transition = dfa.states["start"].transitions["a"]
+
+        completed = dfa.auto_complete()
+
+        self.assertIs(dfa, completed)
+        self.assertIn("__trap__1", dfa.states)
+        trap = dfa.states["__trap__1"]
+        self.assertFalse(trap.is_final)
+        self.assertIs(original_transition,
+                      dfa.states["start"].transitions["a"])
+        self.assertEqual((7, 8),
+                         (original_transition.x, original_transition.y))
+        for state in dfa.states.values():
+            self.assertEqual({"a"}, state.used_symbols)
+            self.assertIn("a", state.transitions)
+        self.assertIs(trap, trap.transitions["a"].target)
+        self.assertTrue(dfa.check_automaton())
+        self.assertTrue(dfa.process_input("a").accepted)
+
+    def test_auto_complete_is_idempotent(self):
+        dfa = self._incomplete_dfa()
+
+        dfa.auto_complete()
+        states = tuple(dfa.states)
+        transitions = {
+            name: dict(state.transitions) for name, state in dfa.states.items()
+        }
+        dfa.auto_complete()
+
+        self.assertEqual(states, tuple(dfa.states))
+        for name, expected in transitions.items():
+            self.assertEqual(expected, dfa.states[name].transitions)
+
+    def test_complete_and_empty_alphabet_dfas_gain_no_trap(self):
+        complete = self._incomplete_dfa()
+        complete.add_transition("final", "final", "a")
+        empty_alphabet = DFA()
+        empty_alphabet.add_state("start")
+
+        self.assertIs(complete, complete.auto_complete())
+        self.assertIs(empty_alphabet, empty_alphabet.auto_complete())
+        self.assertEqual(["start", "final"], list(complete.states))
+        self.assertEqual(["start"], list(empty_alphabet.states))
+
+    def test_strict_and_partial_validation_survive_completion(self):
+        strict = self._incomplete_dfa()
+        partial = self._incomplete_dfa(allow_partial=True)
+
+        with self.assertRaises(ValueError):
+            strict.check_automaton()
+        self.assertTrue(partial.check_automaton())
+
+        strict.auto_complete()
+        partial.auto_complete()
+
+        self.assertTrue(strict.check_automaton())
+        self.assertTrue(partial.check_automaton())
+        self.assertFalse(strict.allow_partial)
+        self.assertTrue(partial.allow_partial)
+
+    def test_auto_complete_rejects_unsupported_machine_types(self):
+        for machine in (
+                NFA(), MOORE(), MEALY(), DPDA(), NPDA(), Turing(),
+                MultiStackPDA(), MultiTapeTuring()):
+            with self.subTest(machine=machine.type):
+                with self.assertRaises(UnsupportedOperationError):
+                    machine.auto_complete()
+                self.assertEqual({}, machine.states)
 
 
 if __name__ == "__main__":

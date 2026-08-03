@@ -7,6 +7,7 @@ from automata.errors import (
     InvalidSelectorError,
     StateNotFoundError,
     TransitionValidationError,
+    UnsupportedOperationError,
 )
 from automata.state import (
     By,
@@ -247,10 +248,27 @@ class Automaton:
         return True
 
     def auto_complete(self):
-        if self.type == "NFA":
-            return
-        for state in self.states.values():
-            missing = self.alphabet - state.used_symbols
-            if missing:
-                pass
-        # Logic for completing transitions would go here
+        if self.type != "DFA":
+            raise UnsupportedOperationError(
+                f"auto_complete is not supported for {self.type}")
+
+        missing_edges = [
+            (state.name, symbol)
+            for state in self.states.values()
+            for symbol in self.alphabet - state.used_symbols
+        ]
+        if not missing_edges:
+            return self
+
+        trap_name = "__trap__"
+        suffix = 1
+        while trap_name in self.states:
+            trap_name = f"__trap__{suffix}"
+            suffix += 1
+
+        self.add_state(trap_name, is_final=False)
+        for state_name, symbol in missing_edges:
+            self.add_transition(state_name, trap_name, symbol)
+        for symbol in self.alphabet:
+            self.add_transition(trap_name, trap_name, symbol)
+        return self
