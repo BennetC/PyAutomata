@@ -38,7 +38,7 @@ class Automaton:
         self.last_result = None
         self.simulation_result = None
 
-        if self.type not in ["DPDA", "NPDA", "Turing"]:
+        if self.type not in ["DPDA", "NPDA", "MSPDA", "Turing"]:
             self.add_transition = self._add_transition
 
     def _publish_result(self, result):
@@ -127,7 +127,7 @@ class Automaton:
             if output not in self.stack_alphabet:
                 self.stack_alphabet.add(output)
             state = MooreState(name, state_id, output)
-        elif self.type in ["DFA", "NFA", "NPDA", "DPDA", "Turing"]:
+        elif self.type in ["DFA", "NFA", "NPDA", "DPDA", "MSPDA", "Turing"]:
             state = AutomatonState(name, state_id, is_final)
         else:
             state = State(name, state_id)

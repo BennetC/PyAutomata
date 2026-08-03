@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from enum import Enum
+from types import MappingProxyType
 from typing import List, Union, Callable, Tuple, Dict
 
 from automata.state import State
@@ -68,6 +69,10 @@ class MultiStackPDATransition(Transition):
             y: Y coordinate for visualization (optional)
         """
         super().__init__(symbol, source, target, x, y)
+        self.stack_operations = MappingProxyType({
+            index: (guard, tuple(push))
+            for index, (guard, push) in sorted(stack_operations.items())
+        })
 
 
 

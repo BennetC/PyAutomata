@@ -7,6 +7,7 @@ transition. These are the main classes intended for user interaction.
 """
 
 from collections import deque
+from collections.abc import Mapping
 import math
 from numbers import Real
 from typing import List, Set, Tuple, Union, Callable
@@ -16,6 +17,7 @@ from automata.errors import (
     DuplicateTransitionError,
     InputValidationError,
     TransitionValidationError,
+    UnsupportedOperationError,
 )
 from automata.simulation import (
     AcceptanceMode,
@@ -23,7 +25,13 @@ from automata.simulation import (
     normalize_finite_input,
 )
 from automata.state import By, State, AutomatonState
-from automata.transition import PDATransition, Transition, MappingType, TuringTransition
+from automata.transition import (
+    MappingType,
+    MultiStackPDATransition,
+    PDATransition,
+    Transition,
+    TuringTransition,
+)
 
 
 class DFA(Automaton):
@@ -961,22 +969,286 @@ class Turing(Automaton):
 
 
 class MultiStackPDA(Automaton):
-    def __init__(self, stack_amount=2, name='Multi-Stack PDA', deterministic=True, initial_stacks: List[List[str]]=None, description='', require_empty_stack=False):
+    def __init__(
+            self, stack_amount=2, name='Multi-Stack PDA', deterministic=True,
+            initial_stacks: List[List[str]]=None, description='',
+            require_empty_stack=False, *, acceptance_mode=None,
+            bottom_markers=None):
         super().__init__(name, description, 'MSPDA')
+        if (isinstance(stack_amount, bool) or
+                not isinstance(stack_amount, int) or stack_amount <= 0):
+            raise TransitionValidationError(
+                "stack_amount must be a positive non-bool integer")
+        if not isinstance(deterministic, bool):
+            raise TransitionValidationError(
+                "deterministic must be exactly bool")
         if initial_stacks is None:
-            self.initial_stacks: List[List[str]] = [['|'] for _ in range(stack_amount)]
-        else:
-            if len(initial_stacks) != stack_amount:
-                raise ValueError("Number of initial stacks does not match stack_amount")
-            self.initial_stacks: List[List[str]] = initial_stacks
-        self.stacks: List[List[str]] = [stack.copy() for stack in self.initial_stacks]
-        self.stack_alphabet: Set[str] = set([symbol for stack in self.initial_stacks for symbol in stack])
-        self.deterministic = deterministic
+            initial_stacks = [['|'] for _ in range(stack_amount)]
         self.stack_amount = stack_amount
+        self.initial_stacks = self._materialize_initial_stacks(initial_stacks)
+        if bottom_markers is None:
+            bottom_markers = [
+                stack[0] if len(stack) == 1 else None
+                for stack in self.initial_stacks]
+        else:
+            bottom_markers = self._materialize_bottom_markers(bottom_markers)
+        self.bottom_markers = list(bottom_markers)
+        self._configured_initial_stacks = tuple(
+            tuple(stack) for stack in self.initial_stacks)
+        self._configured_bottom_markers = tuple(self.bottom_markers)
+        self._active_bottom_markers = self._configured_bottom_markers
+        self.stacks = [stack.copy() for stack in self.initial_stacks]
+        self.stack_alphabet = {
+            symbol for stack in self.initial_stacks for symbol in stack}
+        self.stack_alphabet.update(
+            marker for marker in self.bottom_markers if marker is not None)
+        self.deterministic = deterministic
         self.stack_names = [f"stack_{i}" for i in range(stack_amount)]
-        if not self.deterministic:
-            self.current_state = None
         self.require_empty_stack = require_empty_stack
+        self._acceptance_mode_explicit = acceptance_mode is not None
+        self.acceptance_mode = DPDA._coerce_acceptance_mode(
+            acceptance_mode if acceptance_mode is not None else
+            (AcceptanceMode.FINAL_STATE_AND_EMPTY_STACK
+             if require_empty_stack else AcceptanceMode.FINAL_STATE))
+
+    def _materialize_initial_stacks(self, initial_stacks):
+        try:
+            outer = list(initial_stacks)
+        except TypeError as error:
+            raise TransitionValidationError(
+                "initial_stacks must be iterable") from error
+        if len(outer) != self.stack_amount:
+            raise TransitionValidationError(
+                "initial_stacks must match stack_amount")
+        return [DPDA._validate_stack_tokens(stack) for stack in outer]
+
+    def _materialize_bottom_markers(self, bottom_markers):
+        try:
+            markers = list(bottom_markers)
+        except TypeError as error:
+            raise TransitionValidationError(
+                "bottom_markers must be iterable") from error
+        if len(markers) != self.stack_amount:
+            raise TransitionValidationError(
+                "bottom_markers must match stack_amount")
+        return [
+            (None if marker is None else
+             DPDA._validate_stack_tokens([marker])[0])
+            for marker in markers]
+
+    def _normalize_stack_index(self, alias):
+        if isinstance(alias, int) and not isinstance(alias, bool):
+            index = alias
+        elif isinstance(alias, str) and alias in self.stack_names:
+            index = int(alias.removeprefix("stack_"))
+        else:
+            raise TransitionValidationError(
+                f"Invalid stack alias: {alias!r}")
+        if not 0 <= index < self.stack_amount:
+            raise TransitionValidationError(
+                f"Stack index out of range: {index!r}")
+        return index
+
+    def _normalize_stack_operations(self, stack_operations):
+        if not isinstance(stack_operations, Mapping):
+            raise TransitionValidationError(
+                "stack_operations must be a mapping")
+        normalized = {}
+        for alias, operation in stack_operations.items():
+            index = self._normalize_stack_index(alias)
+            if index in normalized:
+                raise TransitionValidationError(
+                    f"Duplicate stack alias for stack {index}")
+            if not isinstance(operation, (list, tuple)) or len(operation) != 2:
+                raise TransitionValidationError(
+                    "Each stack operation must be a (guard, push) pair")
+            guard, push = operation
+            guard = None if guard in (None, "") else guard
+            if guard is not None:
+                DPDA._validate_stack_tokens([guard])
+            if not isinstance(push, (list, tuple)):
+                raise TransitionValidationError(
+                    "Stack pushes must be lists or tuples")
+            normalized[index] = (
+                guard, DPDA._validate_stack_tokens(push))
+        return dict(sorted(normalized.items()))
+
+    def _guard_vector(self, operations):
+        return tuple(
+            operations.get(index, (None, ()))[0]
+            for index in range(self.stack_amount))
+
+    @staticmethod
+    def _vectors_overlap(left, right):
+        return all(
+            DPDA._guards_overlap(left_guard, right_guard)
+            for left_guard, right_guard in zip(left, right))
+
+    def add_transition(
+            self, source, target, symbol, stack_operations,
+            by=By.NAME, x=0, y=0):
+        if not self.deterministic:
+            raise UnsupportedOperationError(
+                "Nondeterministic MultiStackPDA transitions are not implemented")
+        source_state, target_state = self._get_source_and_target(
+            by, source, target)
+        if symbol is None:
+            raise TransitionValidationError(
+                "Input transition symbol must not be None")
+        try:
+            hash(symbol)
+        except TypeError as error:
+            raise TransitionValidationError(
+                f"Input symbol must be hashable: {symbol!r}") from error
+        for coordinate_name, coordinate in (("x", x), ("y", y)):
+            if (not isinstance(coordinate, Real) or
+                    isinstance(coordinate, bool) or
+                    not math.isfinite(coordinate)):
+                raise TransitionValidationError(
+                    f"Transition {coordinate_name} must be a finite number")
+        operations = self._normalize_stack_operations(stack_operations)
+        vector = self._guard_vector(operations)
+        for transitions in source_state.transitions.values():
+            for existing in transitions:
+                existing_vector = self._guard_vector(
+                    existing.stack_operations)
+                same_consuming = symbol != "" and existing.symbol == symbol
+                epsilon_pair = symbol == "" and existing.symbol == ""
+                mixed_epsilon = ((symbol == "") != (existing.symbol == ""))
+                if ((same_consuming or epsilon_pair or mixed_epsilon) and
+                        self._vectors_overlap(vector, existing_vector)):
+                    raise DuplicateTransitionError(
+                        "Overlapping deterministic MultiStackPDA transition")
+
+        transition = MultiStackPDATransition(
+            symbol, source_state, target_state, operations, x=x, y=y)
+        source_state.transitions.setdefault(symbol, []).append(transition)
+        source_state.used_symbols.add(symbol)
+        if symbol != "":
+            self.alphabet.add(symbol)
+        for guard, push in operations.values():
+            if guard is not None:
+                self.stack_alphabet.add(guard)
+            self.stack_alphabet.update(push)
+
+    def _transition_applies(self, transition):
+        for index, (guard, _) in transition.stack_operations.items():
+            if guard is not None and (
+                    not self.stacks[index] or
+                    self.stacks[index][-1] != guard):
+                return False
+        return True
+
+    def _find_multistack_transition(self, symbol):
+        for transition in self.current_state.transitions.get(symbol, ()):
+            if self._transition_applies(transition):
+                return transition
+        return None
+
+    def _apply_multistack_transition(self, transition):
+        next_stacks = [stack.copy() for stack in self.stacks]
+        for index, (guard, push) in transition.stack_operations.items():
+            if guard is not None:
+                next_stacks[index].pop()
+            for push_symbol in reversed(push):
+                next_stacks[index].append(push_symbol)
+        self.stacks = next_stacks
+        self.current_state = transition.target
+
+    def _all_stacks_logically_empty(self):
+        return all(
+            not stack or (
+                marker is not None and stack == [marker])
+            for stack, marker in zip(
+                self.stacks, self._active_bottom_markers))
+
+    def _resolve_acceptance_mode(self, acceptance_mode, require_empty_stack):
+        if acceptance_mode is not None:
+            return DPDA._coerce_acceptance_mode(acceptance_mode)
+        if self._acceptance_mode_explicit:
+            return self.acceptance_mode
+        if require_empty_stack is not None:
+            return (AcceptanceMode.FINAL_STATE_AND_EMPTY_STACK
+                    if require_empty_stack else AcceptanceMode.FINAL_STATE)
+        return self.acceptance_mode
+
+    def process_input(
+            self, simulation_input, require_empty_stack=None,
+            acceptance_mode=None):
+        if not self.deterministic:
+            raise UnsupportedOperationError(
+                "Nondeterministic MultiStackPDA simulation is not implemented")
+        self.current_state = self.initial_state
+        self.stacks = [list(stack) for stack in self._configured_initial_stacks]
+        initial_stacks = self._materialize_initial_stacks(self.initial_stacks)
+        bottom_markers = self._materialize_bottom_markers(self.bottom_markers)
+        self._configured_initial_stacks = tuple(
+            tuple(stack) for stack in initial_stacks)
+        self._configured_bottom_markers = tuple(bottom_markers)
+        self._active_bottom_markers = self._configured_bottom_markers
+        self.stacks = [stack.copy() for stack in initial_stacks]
+        tokens, bookkeeping_key = normalize_finite_input(simulation_input)
+        mode = self._resolve_acceptance_mode(
+            acceptance_mode, require_empty_stack)
+        input_index = 0
+        steps = 0
+        seen = set()
+        while True:
+            configuration = (
+                self.current_state.id, input_index,
+                tuple(tuple(stack) for stack in self.stacks))
+            if configuration in seen:
+                return self._finish_multistack_result(
+                    bookkeeping_key, False, steps, "epsilon_cycle")
+            seen.add(configuration)
+
+            transition = self._find_multistack_transition("")
+            if transition is not None:
+                self._apply_multistack_transition(transition)
+                steps += 1
+                continue
+            if input_index < len(tokens):
+                if tokens[input_index] not in self.alphabet:
+                    return self._finish_multistack_result(
+                        bookkeeping_key, False, steps, "invalid_symbol")
+                transition = self._find_multistack_transition(
+                    tokens[input_index])
+                if transition is None:
+                    return self._finish_multistack_result(
+                        bookkeeping_key, False, steps,
+                        "missing_transition")
+                self._apply_multistack_transition(transition)
+                input_index += 1
+                steps += 1
+                continue
+            break
+
+        final_state = self.current_state.is_final
+        empty_stacks = self._all_stacks_logically_empty()
+        if mode == AcceptanceMode.FINAL_STATE:
+            accepted = final_state
+        elif mode == AcceptanceMode.EMPTY_STACK:
+            accepted = empty_stacks
+        else:
+            accepted = final_state and empty_stacks
+        return self._finish_multistack_result(
+            bookkeeping_key, accepted, steps, "halted")
+
+    def _finish_multistack_result(
+            self, bookkeeping_key, accepted, steps, reason):
+        result = SimulationResult(
+            accepted=accepted,
+            state=self.current_state.name,
+            stacks=tuple(tuple(stack) for stack in self.stacks),
+            steps=steps,
+            reason=reason,
+        )
+        self.output[bookkeeping_key] = {
+            "state": result.state,
+            "accepted": result.accepted,
+            "stacks": result.stacks,
+        }
+        return self._publish_result(result)
 
 class MultiTapeTuring(Automaton):
     def __init__(self, name='Multi-Tape Turing Machine', description='', blank_symbol='|'):
