@@ -158,8 +158,9 @@ def evaluate_machine(args: tuple) -> Tuple[int, list]:
     """
     tm, input_length = args
     try:
-        result, tape = tm.process_input("0" * input_length)
-        if result:
+        result = tm.process_input("0" * input_length)
+        tape = list(result.tapes[0])
+        if result.accepted:
             return tape.count("1"), tape
         return 0, []
     except Exception:

@@ -7,10 +7,16 @@ transition. These are the main classes intended for user interaction.
 """
 
 from collections import deque
+import math
+from numbers import Real
 from typing import List, Set, Tuple, Union, Callable
 
 from automata.automaton import Automaton
-from automata.errors import DuplicateTransitionError, TransitionValidationError
+from automata.errors import (
+    DuplicateTransitionError,
+    InputValidationError,
+    TransitionValidationError,
+)
 from automata.simulation import (
     AcceptanceMode,
     SimulationResult,
@@ -798,51 +804,90 @@ class Turing(Automaton):
         super().__init__(name, description, 'Turing')
         self.tape = []
         self.head_position = 1
-        self.blank_symbol = blank_symbol
+        self.blank_symbol = self._validate_tape_token(
+            blank_symbol, "blank symbol")
+        self.stack_alphabet = {self.blank_symbol}
+
+    @staticmethod
+    def _validate_tape_token(token, field_name):
+        if token is None or token == "":
+            raise TransitionValidationError(
+                f"{field_name} must be nonempty")
+        try:
+            hash(token)
+        except TypeError as error:
+            raise TransitionValidationError(
+                f"{field_name} must be hashable: {token!r}") from error
+        return token
+
+    @staticmethod
+    def _validate_max_iterations(max_iterations):
+        if (isinstance(max_iterations, bool) or
+                not isinstance(max_iterations, int) or
+                max_iterations < 0):
+            raise TransitionValidationError(
+                "max_iterations must be a nonnegative non-bool integer")
+        return max_iterations
 
     def add_transition(self, source: str, target: str, tape_symbol: Union[str, List[str]],
                        tape_write: Union[str, List[str]], move: str, by=By.NAME,
-                       mapping_type: MappingType=MappingType.ONE_TO_ONE) -> None:
-        if isinstance(tape_symbol, list) and isinstance(tape_write, list):
-            if mapping_type == MappingType.ALL_TO_ALL:
-                # All-to-All mapping: Create transitions for every combination
-                for sym in tape_symbol:
-                    for write in tape_write:
-                        self._add_single_transition(source, target, sym, write, move, by)
-            elif mapping_type == MappingType.ONE_TO_ONE:
-                # One-to-One mapping: Only valid if both lists are of the same length
-                if len(tape_symbol) != len(tape_write):
-                    raise ValueError("tape_symbol and tape_write lists must be of the same length for ONE_TO_ONE mapping")
-                for sym, write in zip(tape_symbol, tape_write):
-                    self._add_single_transition(source, target, sym, write, move, by)
-
+                       mapping_type: MappingType=MappingType.ONE_TO_ONE,
+                       x=0, y=0) -> None:
+        source_state, target_state = self._get_source_and_target(
+            by, source, target)
+        if move not in {"L", "R", "N"}:
+            raise TransitionValidationError(
+                "Turing move must be 'L', 'R', or 'N'")
+        for coordinate_name, coordinate in (("x", x), ("y", y)):
+            if (not isinstance(coordinate, Real) or
+                    isinstance(coordinate, bool) or
+                    not math.isfinite(coordinate)):
+                raise TransitionValidationError(
+                    f"Transition {coordinate_name} must be a finite number")
+        reads = list(tape_symbol) if isinstance(tape_symbol, list) else [tape_symbol]
+        writes = list(tape_write) if isinstance(tape_write, list) else [tape_write]
+        if not reads or not writes:
+            raise TransitionValidationError(
+                "Tape read and write batches must not be empty")
+        if mapping_type == MappingType.ALL_TO_ALL:
+            pairs = [(read, write) for read in reads for write in writes]
+        elif mapping_type == MappingType.ONE_TO_ONE:
+            if len(reads) != len(writes):
+                raise TransitionValidationError(
+                    "Tape read and write batches must have equal lengths")
+            pairs = list(zip(reads, writes))
         else:
-            # Handle cases where tape_symbol or tape_write is a single item
-            if not isinstance(tape_symbol, list):
-                tape_symbol = [tape_symbol]
-            if not isinstance(tape_write, list):
-                tape_write = [tape_write]
+            raise TransitionValidationError(
+                f"Unsupported Turing mapping type: {mapping_type!r}")
 
-            for sym in tape_symbol:
-                for write in tape_write:
-                    self._add_single_transition(source, target, sym, write, move, by)
+        validated = []
+        pending_reads = set()
+        for read, write in pairs:
+            read = self._validate_tape_token(read, "tape read symbol")
+            write = self._validate_tape_token(write, "tape write symbol")
+            if read in source_state.transitions or read in pending_reads:
+                raise DuplicateTransitionError(
+                    f"Duplicate transition for tape symbol {read!r}")
+            pending_reads.add(read)
+            validated.append((read, write))
+
+        transitions = [
+            TuringTransition(
+                source_state, target_state, read, write, move, x, y)
+            for read, write in validated
+        ]
+        for transition in transitions:
+            source_state.transitions[transition.tape_symbol] = transition
+            source_state.used_symbols.add(transition.tape_symbol)
+        self.stack_alphabet.update(
+            token for pair in validated for token in pair)
 
     def _add_single_transition(self, source: str, target: str, tape_symbol: str,
-                               tape_write: str, move: str, by=By.NAME) -> None:
-        if tape_symbol not in self.stack_alphabet and tape_symbol != "":
-            self.stack_alphabet.add(tape_symbol)
-        if tape_write not in self.stack_alphabet and tape_write != "":
-            self.stack_alphabet.add(tape_write)
-
-        source_state, target_state = self._get_source_and_target(by, source, target)
-
-        if tape_symbol in source_state.transitions:
-            raise ValueError(f"Duplicate transition for input '{tape_symbol}'")
-
-        transition = TuringTransition(source_state, target_state, tape_symbol, tape_write, move)
-
-        source_state.transitions[tape_symbol] = transition
-        source_state.used_symbols.add(tape_symbol)
+                               tape_write: str, move: str, by=By.NAME,
+                               x=0, y=0) -> None:
+        self.add_transition(
+            source, target, tape_symbol, tape_write, move, by=by,
+            x=x, y=y)
 
     def loop(self, source:str, tape_symbol:Union[list[str], str], move:str, by=By.NAME):
         self.add_transition(source, source, tape_symbol, tape_symbol, move, by)
@@ -858,23 +903,31 @@ class Turing(Automaton):
             simulation_input: Union[List[str], str],
             max_iterations=1000,
             return_steps=False
-    ) -> Union[tuple[bool, list[str]], tuple[bool, list[str], int]]:
+    ) -> SimulationResult:
         self.current_state = self.initial_state
-        self.tape = list(self.blank_symbol) + list(simulation_input) + list(self.blank_symbol)
+        self.tape = [self.blank_symbol, self.blank_symbol]
         self.head_position = 1
+        tokens, bookkeeping_key = normalize_finite_input(simulation_input)
+        self._validate_max_iterations(max_iterations)
+        if any(token is None for token in tokens):
+            raise InputValidationError(
+                "None is not a valid runtime tape token")
+        self.tape = [self.blank_symbol, *tokens, self.blank_symbol]
 
         iteration = 0
         while True:
+            if self.current_state.is_final:
+                return self._finish_turing_result(
+                    bookkeeping_key, True, iteration, "halted")
             tape_symbol = self.tape[self.head_position]
             transition = self.current_state.transitions.get(tape_symbol)
             if not transition:
-                if return_steps:
-                    return self.current_state.is_final, self.tape, iteration
-                return self.current_state.is_final, self.tape
+                return self._finish_turing_result(
+                    bookkeeping_key, False, iteration,
+                    "missing_transition")
             if iteration >= max_iterations:
-                if return_steps:
-                    return False, self.tape, iteration
-                return False, self.tape
+                return self._finish_turing_result(
+                    bookkeeping_key, False, iteration, "max_iterations")
 
             self.tape[self.head_position] = transition.tape_write
             self.head_position += 1 if transition.move == 'R' else -1 if transition.move == 'L' else 0
@@ -887,6 +940,24 @@ class Turing(Automaton):
 
             self.current_state = transition.target
             iteration += 1
+
+    def _finish_turing_result(
+            self, bookkeeping_key, accepted, steps, reason):
+        result = SimulationResult(
+            accepted=accepted,
+            state=self.current_state.name,
+            tapes=(tuple(self.tape),),
+            head_positions=(self.head_position,),
+            steps=steps,
+            reason=reason,
+        )
+        self.output[bookkeeping_key] = {
+            "state": result.state,
+            "accepted": result.accepted,
+            "tape": result.tapes[0],
+            "head_position": result.head_positions[0],
+        }
+        return self._publish_result(result)
 
 
 class MultiStackPDA(Automaton):
