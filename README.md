@@ -1,113 +1,207 @@
-# PyAutomata: A Modern Library for Formal Automata
+# PyAutomata
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![PyPI version](https://badge.fury.io/py/pyautomata.svg)](https://badge.fury.io/py/pyautomata) <!--- Placeholder for when you publish to PyPI -->
-[![Build Status](https://travis-ci.org/your-username/pyautomata.svg?branch=main)](https://travis-ci.org/your-username/pyautomata) <!--- Placeholder for CI -->
-[![Code Coverage](https://codecov.io/gh/your-username/pyautomata/branch/main/graph/badge.svg)](https://codecov.io/gh/your-username/pyautomata) <!--- Placeholder for Code Coverage -->
+PyAutomata is a Python 3.10+ library for constructing and simulating finite
+automata, transducers, pushdown automata, and Turing machines. The supported
+public machines are `DFA`, `NFA`, `MOORE`, `MEALY`, `DPDA`, `NPDA`,
+`MultiStackPDA`, `Turing`, and `MultiTapeTuring`.
 
-**PyAutomata** is a powerful and intuitive Python library for simulating, manipulating, and visualizing formal automata. Designed with a clean, object-oriented API, it's the perfect tool for students, educators, and researchers in the field of theoretical computer science and formal languages.
+## Install locally
 
----
+From a checkout, install the package with:
 
-### Features
-
-*   **Comprehensive Automata Support:**
-    *   Deterministic Finite Automata (DFA)
-    *   Non-deterministic Finite Automata (NFA), including ε-transitions
-    *   Deterministic Pushdown Automata (DPDA)
-    *   Non-deterministic Pushdown Automata (NPDA)
-    *   Moore Machines
-    *   Mealy Machines
-    *   Standard Turing Machines
-    *   Multi-Tape Turing Machines (coming soon)
-*   **Powerful Utilities:**
-    *   Convert any DFA/NFA to its equivalent regular expression using the state elimination method.
-    *   Check automata for completeness and automatically add transitions to a trap state.
-*   **Seamless Interoperability:**
-    *   Export and import automata to and from the **FLACI** JSON format, allowing you to visualize and edit your machines in a graphical interface.
-*   **Intuitive API:**
-    *   A clean, consistent API across all automaton types.
-    *   Advanced helpers like the `Push` class for defining complex PDA stack operations effortlessly.
-
-### Installation
-
-You can install PyAutomata directly from PyPI:
-
-```bash
-pip install pyautomata
+```console
+python -m pip install .
 ```
 
-### Quick Start
+All stable objects are imported from the package root:
 
-Let's create a simple DFA that accepts binary strings ending in '0' (i.e., even binary numbers).
+```py
+>>> from automata import DFA, NFA, MOORE
+>>> from automata import subset_construction, to_flaci_dict, automaton_from_flaci
 
-```python
-from automata.automata_classes import DFA
-
-# 1. Create a new DFA
-dfa = DFA(name="Even Binary Numbers", description="Accepts binary strings ending in '0'")
-
-# 2. Add states
-# The first state added is automatically the initial state.
-dfa.add_state('q0', is_final=True)  # Accepts if we end here
-dfa.add_state('q1')
-
-# 3. Add transitions
-dfa.add_transition('q0', 'q0', '0') # If in accepting state and we see a 0, stay
-dfa.add_transition('q0', 'q1', '1') # If we see a 1, move to non-accepting
-dfa.add_transition('q1', 'q0', '0') # If in non-accepting and we see a 0, become accepting
-dfa.add_transition('q1', 'q1', '1') # If we see a 1, stay non-accepting
-
-# 4. Process an input string
-input_string = "10110"
-is_accepted = dfa.process_input(input_string)
-
-print(f"The string '{input_string}' is accepted: {is_accepted}")
-# Output: The string '10110' is accepted: True
-
-# Process another input string
-input_string_2 = "1011"
-is_accepted_2 = dfa.process_input(input_string_2)
-
-print(f"The string '{input_string_2}' is accepted: {is_accepted_2}")
-# Output: The string '1011' is accepted: False
 ```
 
-### More Examples
+The root facade also provides selectors `By.NAME` and `By.ID`, the stack
+operation builder `Push`, and `MappingType.ONE_TO_ONE` and
+`MappingType.ALL_TO_ALL`. Its stable groups are the nine machines,
+`SimulationResult` and `AcceptanceMode`, these three helpers, public errors,
+four conversions, and four safe FLACI functions.
 
-#### NPDA for the language {aⁿbⁿ | n ≥ 0}
+## Results and runtime input
 
-```python
-from automata.automata_classes import NPDA
+Successfully completed simulations return immutable `SimulationResult`
+objects. Their `accepted` flag controls truth testing, and the same result is
+published as `machine.last_result`. Validation or precondition failures raise
+typed exceptions, reset runtime state as defined for the machine, and preserve
+the prior `last_result` and `simulation_result` publication. Every run resets
+the machine's runtime configuration.
+Depending on the machine, the result fields `state`, `states`, `output`,
+`stacks`, `tapes`, `head_positions`, `steps`, and `reason` describe the halted
+configuration.
 
-# NPDA for a^n b^n
-npda = NPDA(name="a^n b^n")
+Repeated fresh runs can return equal but distinct result objects. `last_result`
+is authoritative only for the newest completed run: publishing a result
+replaces that reference without mutating older immutable results. Reset and
+publication keep public runtime fields aligned with the returned snapshot.
 
-# Add states
-npda.add_state("q0", is_final=True) # Accepting empty string
-npda.add_state("q1")
-npda.add_state("q2", is_final=True)
+```py
+>>> dfa = DFA(allow_partial=True)
+>>> dfa.add_state("start")
+>>> dfa.add_state("accept", is_final=True)
+>>> dfa.add_transition("start", "accept", "go")
+>>> result = dfa.process_input(["go"])
+>>> (result.accepted, bool(result), result.state, result.steps)
+(True, True, 'accept', 1)
+>>> result is dfa.last_result
+True
 
-npda.set_initial_state("q0")
-npda.initial_stack = ['Z']
-
-# Transitions
-npda.add_transition("q0", "q1", "a", "Z", ["A", "Z"]) # Push A for first 'a'
-npda.add_transition("q1", "q1", "a", "A", ["A", "A"]) # Push A for subsequent 'a's
-npda.add_transition("q1", "q2", "b", "A", [])       # Pop A for first 'b'
-npda.add_transition("q2", "q2", "b", "A", [])       # Pop A for subsequent 'b's
-
-# Test the NPDA
-print(f"aaabbb is accepted: {npda.process_input('aaabbb')}") # True
-print(f"aabb is accepted: {npda.process_input('aabb')}")     # True
-print(f"aaab is accepted: {npda.process_input('aaab')}")     # False
-print(f"ε is accepted: {npda.process_input('')}")           # True
 ```
 
-### Contributing
+A string input is consumed one character at a time. Pass any other iterable to
+use explicit tokens, including multicharacter tokens as above. Tokens must be
+hashable and nonempty; the empty string is reserved for epsilon transitions.
+Unknown input symbols produce a rejected result rather than mutating the
+declared alphabet.
+Passing a non-iterable scalar, an unhashable token, or a runtime empty-string
+token raises `InputValidationError`.
 
-Contributions are welcome! Whether it's bug reports, feature requests, or pull requests, please feel free to get involved. Please read our `CONTRIBUTING.md` file for guidelines on how to contribute.
+## Finite automata and transducers
 
-### License
+A DFA has at most one transition per state and symbol. `allow_partial=False`
+makes `check_automaton` report missing alphabet transitions. An NFA stores all
+branches and supports epsilon edges through `add_epsilon_transition`; it
+accepts when any reachable state is final. State and transition coordinates
+are optional finite numbers used only as serializable metadata.
 
-This project is licensed under the MIT License - see the `LICENSE` file for details.
+Moore outputs include the initial state's output and therefore contain
+`n + 1` values for `n` consumed tokens. Mealy outputs belong to transitions
+and contain exactly `n` values.
+
+```py
+>>> moore = MOORE(allow_partial=True)
+>>> moore.add_state("off", output=0)
+>>> moore.add_state("on", output=1)
+>>> moore.add_transition("off", "on", "toggle")
+>>> moore.process_input(["toggle"]).output
+(0, 1)
+
+```
+
+## Pushdown automata
+
+`DPDA` and `NPDA` transitions specify an input symbol, a stack guard, and a
+list of symbols to push. `None` or `""` is a no-pop guard, an empty input
+symbol is epsilon, and an empty push list performs no push after the guarded
+pop. Initial stacks and optional bottom markers are restored for every run.
+The top is `stack[-1]`, and push lists are top-first: their first item becomes
+the new top. A stack is logically empty only when empty or equal to its
+configured singleton bottom marker; an arbitrary singleton is not logically
+empty. Legacy `require_empty_stack=False` maps to final-state acceptance and
+`True` maps to final-state-and-empty-stack acceptance unless an explicit mode
+is supplied.
+Acceptance is configured with `AcceptanceMode.FINAL_STATE`,
+`EMPTY_STACK`, or `FINAL_STATE_AND_EMPTY_STACK`; a bottom marker by itself is
+logically empty. DPDA rejects overlapping deterministic choices. NPDA explores
+independent configurations and can bound them with `max_configurations`.
+DPDA rejects overlapping consuming/epsilon guards and terminates repeated
+epsilon configurations rather than cycling forever. NPDA uses breadth-first
+exploration, supports all three acceptance modes, and requires a positive
+non-boolean `max_configurations` when a limit is supplied.
+
+`MultiStackPDA` applies one guarded push operation per named or indexed stack.
+It validates the stack count, initial stacks, bottom markers, deterministic
+overlap, acceptance mode, and optional configuration limit. Its result exposes
+all final stacks as immutable tuples.
+It supports deterministic and nondeterministic operation; nondeterministic
+runs breadth-first search independent multi-stack configurations.
+
+## Turing machines
+
+`Turing` transitions read one tape symbol, write one symbol, and move `L`, `R`,
+or `N`. The configurable nonempty blank symbol surrounds input; each run starts
+with a fresh tape and head. `max_iterations` is a nonnegative bound, and the
+result records the tape, head position, step count, and halt reason.
+Symbols are validated nonempty hashable values, moves are exactly `L`, `R`, or
+`N`, and an initial final state halts immediately with zero steps. Iteration
+limits are exact nonnegative non-boolean integers; step counts include only
+transitions taken. Left and right tape growth are independent and retain cells.
+
+`MultiTapeTuring` uses fixed-length read, write, and move vectors matching its
+positive `tape_amount`. Runtime input initializes the first tape while the
+remaining tapes start blank. Read vectors are deterministic, all heads and
+tapes reset per run, and the same iteration bound prevents unbounded execution.
+Each transition reads, writes, and moves all tapes synchronously and increments
+one aggregate step.
+
+## Conversions
+
+`subset_construction` and its alias `create_dfa` convert an NFA to an equivalent
+DFA without mutating the source. `convert_to_regex` and
+`AutomatonToRegexConverter` accept only DFA/NFA machines whose symbols are
+single-character strings; epsilon is supported only for NFA. A machine with no
+final states converts to `None`.
+The rendered expression is Python `re.fullmatch` syntax. `None` represents the
+empty language, while `''` represents epsilon.
+
+```py
+>>> nfa = NFA()
+>>> nfa.add_state("start")
+>>> nfa.add_state("final", is_final=True)
+>>> nfa.add_transition("start", "final", "a")
+>>> converted = subset_construction(nfa)
+>>> [nfa.process_input(text).accepted == converted.process_input(text).accepted for text in ("", "a", "aa")]
+[True, True, True]
+
+```
+
+## Safe FLACI JSON
+
+The safe APIs are `to_flaci_dict`, `automaton_from_flaci`,
+`export_to_flaci(automaton, path)`, and `load_from_flaci(path)`. They support
+DFA, NFA, Moore, Mealy, DPDA, NPDA, and single-tape Turing machines. Conversion
+validates the complete document before construction and raises
+`FlaciValidationError` for invalid JSON, schema, configuration, or unsupported
+machine types.
+The seven exact supported types are DFA, NFA, Moore, Mealy, DPDA, NPDA, and
+single-tape Turing; multi-stack and multi-tape machines are rejected.
+
+Dictionary conversion is pure and returns fresh data. File export requires an
+explicit caller path, writes UTF-8 JSON only there, and returns the expanded,
+resolved `Path`. Loading accepts UTF-8 and UTF-8 with a byte-order mark. Text in
+names, symbols, descriptions, and outputs remains inert JSON data; these APIs
+never produce or execute Python source.
+
+```py
+>>> payload = to_flaci_dict(nfa)
+>>> restored = automaton_from_flaci(payload)
+>>> (restored.type, restored.process_input("a").accepted, to_flaci_dict(restored) == payload)
+('NFA', True, True)
+
+```
+
+## Public errors
+
+`AutomataError` is the common public base. Validation failures derive from both
+`AutomataValidationError` and `ValueError`: `InvalidStateError`,
+`DuplicateStateError`, `StateNotFoundError`, `InvalidSelectorError`,
+`TransitionValidationError`, `DuplicateTransitionError`,
+`InputValidationError`, and `FlaciValidationError`. Undefined machine
+operations raise `UnsupportedOperationError`.
+The complete error facade is `AutomataError`, `AutomataValidationError`,
+`InvalidStateError`, `DuplicateStateError`, `StateNotFoundError`,
+`InvalidSelectorError`, `TransitionValidationError`,
+`DuplicateTransitionError`, `InputValidationError`,
+`UnsupportedOperationError`, and `FlaciValidationError`.
+
+## Run tests and examples
+
+```console
+python -B -m pytest -p no:cacheprovider -q
+python -B -m unittest discover -v
+python -B -m doctest README.md
+python -B -m examples.example_dfa
+python -B -m examples.example_nfa
+python -B -m examples.example_moore
+python -B -m examples.example_mealy
+python -B -m examples.example_npda
+```

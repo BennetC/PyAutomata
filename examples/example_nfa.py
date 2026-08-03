@@ -1,26 +1,26 @@
-# Initialize the NFA
-from automata.automata_classes import NFA
+"""NFA example: recognize strings containing the substring ``ab``."""
 
-nfa = NFA()
+from automata import NFA
 
-# Define the alphabet (optional, inferred from transitions)
-nfa.alphabet = ('a', 'b')
 
-# Add states
-nfa.add_state('q0')          # Start state
-nfa.add_state('q1')          # Intermediate state when 'a' is found
-nfa.add_state('q2', is_final=True)  # Final state when "ab" is found
+def build_automaton():
+    machine = NFA("Contains ab")
+    machine.add_state("scan")
+    machine.add_state("seen_a")
+    machine.add_state("accept", is_final=True)
+    machine.add_transition("scan", "scan", ["a", "b"])
+    machine.add_transition("scan", "seen_a", "a")
+    machine.add_transition("seen_a", "accept", "b")
+    machine.add_transition("accept", "accept", ["a", "b"])
+    return machine
 
-# Define transitions
-nfa.add_transition('q0', 'q0', 'a')  # Loop on 'a' in the start state to allow preceding 'a's
-nfa.add_transition('q0', 'q0', 'b')  # Loop on 'b' in the start state
-nfa.add_transition('q0', 'q1', 'a')  # Transition to 'q1' upon seeing 'a' for the first time
-nfa.add_transition('q1', 'q2', 'b')  # Transition to final state 'q2' upon seeing 'b' after 'a'
-nfa.add_transition('q2', 'q2', 'a')  # Allow further 'a's in final state
-nfa.add_transition('q2', 'q2', 'b')  # Allow further 'b's in final state
 
-# Test the NFA with some inputs
-input_strings = ["ab", "aab", "bbaab", "aabb", "ba"]
-for input_string in input_strings:
-    result = nfa.process_input(input_string)
-    print(f"Input '{input_string}' accepted? {result}")
+def main():
+    machine = build_automaton()
+    for value in ("bbaab", "bbbb"):
+        status = "accepted" if machine.process_input(value) else "rejected"
+        print(f"NFA {value}: {status}")
+
+
+if __name__ == "__main__":
+    main()
