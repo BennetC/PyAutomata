@@ -6,6 +6,7 @@ for its type, such as how it processes input strings and what constitutes a vali
 transition. These are the main classes intended for user interaction.
 """
 
+from collections import deque
 from typing import List, Set, Tuple, Union, Callable
 
 from automata.automaton import Automaton
@@ -517,84 +518,120 @@ class DPDA(Automaton):
 
 
 class NPDA(Automaton):
-    def __init__(self, name='NPDA', description='', initial_stack=None, require_empty_stack=False):
+    def __init__(
+            self, name='NPDA', description='', initial_stack=None,
+            require_empty_stack=False, acceptance_mode=None,
+            bottom_marker=None, max_configurations=None):
         super().__init__(name, description, 'NPDA')
         if initial_stack is None:
-            self.initial_stack = ['|'] # Initialize with a bottom marker
+            initial_stack = ['|']
+        self.initial_stack = DPDA._validate_stack_tokens(initial_stack)
+        if bottom_marker is None:
+            if len(self.initial_stack) == 1:
+                bottom_marker = self.initial_stack[0]
         else:
-            self.initial_stack: List[str] = initial_stack # Initialize custom initial stack
-        self.stack: List[str] = self.initial_stack.copy()
-        self.stack_alphabet: Set[str] = set(self.initial_stack)  # Initialize with a bottom marker
+            bottom_marker = DPDA._validate_stack_tokens([bottom_marker])[0]
+        self.bottom_marker = bottom_marker
+        self.stack = self.initial_stack.copy()
+        self.stack_alphabet = set(self.initial_stack)
+        if self.bottom_marker is not None:
+            self.stack_alphabet.add(self.bottom_marker)
         self.require_empty_stack = require_empty_stack
+        self._acceptance_mode_explicit = acceptance_mode is not None
+        self.acceptance_mode = DPDA._coerce_acceptance_mode(
+            acceptance_mode if acceptance_mode is not None else
+            (AcceptanceMode.FINAL_STATE_AND_EMPTY_STACK
+             if require_empty_stack else AcceptanceMode.FINAL_STATE))
+        self.max_configurations = self._validate_configuration_limit(
+            max_configurations)
         self.current_states: Set[Tuple[State, Tuple[str, ...]]] = set()
 
     def add_transition(self, source: str, target: str, symbol: Union[str, List[str]],
                        stack_symbol: Union[str, List[str]], stack_push: Union[List[str],
             Tuple[Callable[..., any], Union[int, dict]]], by=By.NAME,
                        mapping_type: MappingType=MappingType.ONE_TO_ONE) -> None:
-        if isinstance(stack_symbol, str):
-            if stack_symbol == "":
-                raise ValueError("Empty stack symbol not allowed in PDA transitions")
-        elif any(symbol == "" for symbol in stack_symbol):
-            raise ValueError("Empty stack symbol not allowed in PDA transitions")
-
-        if isinstance(symbol, list) or isinstance(stack_symbol, list):
-            if mapping_type == MappingType.ALL_TO_ALL:
-                # All-to-All mapping: Create transitions for every combination
-                for sym in symbol:
-                    for stack_sym in stack_symbol:
-                        self._add_single_transition(source, target, sym, stack_sym, stack_push, by)
-
-            elif mapping_type == MappingType.ONE_TO_ONE:
-                # One-to-One mapping: Only valid if both lists are of the same length
-                if len(symbol) != len(stack_symbol):
-                    raise ValueError("symbol and stack_symbol lists must be of the same length for ONE_TO_ONE mapping")
-
-                for sym, stack_sym in zip(symbol, stack_symbol):
-                    self._add_single_transition(source, target, sym, stack_sym, stack_push, by)
+        source_state, target_state = self._get_source_and_target(
+            by, source, target)
+        symbols = list(symbol) if isinstance(symbol, list) else [symbol]
+        guards = (list(stack_symbol) if isinstance(stack_symbol, list)
+                  else [stack_symbol])
+        if not symbols or not guards:
+            raise TransitionValidationError(
+                "Transition symbol and stack-guard batches must not be empty")
+        if mapping_type == MappingType.ALL_TO_ALL:
+            pairs = [(sym, guard) for sym in symbols for guard in guards]
+        elif mapping_type == MappingType.ONE_TO_ONE:
+            if len(symbols) != len(guards):
+                raise TransitionValidationError(
+                    "Symbol and stack-guard batches must have equal lengths")
+            pairs = list(zip(symbols, guards))
         else:
-            # Handle cases where a symbol or stack_symbol is a single item
-            if not isinstance(symbol, list):
-                symbol = [symbol]
-            if not isinstance(stack_symbol, list):
-                stack_symbol = [stack_symbol]
+            raise TransitionValidationError(
+                f"Unsupported NPDA mapping type: {mapping_type!r}")
 
-            for sym in symbol:
-                for stack_sym in stack_symbol:
-                    self._add_single_transition(source, target, sym, stack_sym, stack_push, by)
+        normalized_pairs = []
+        for input_symbol, guard in pairs:
+            try:
+                hash(input_symbol)
+            except TypeError as error:
+                raise TransitionValidationError(
+                    f"Input symbol must be hashable: {input_symbol!r}") from error
+            normalized_guard = None if guard in (None, "") else guard
+            if normalized_guard is not None:
+                DPDA._validate_stack_tokens([normalized_guard])
+            normalized_pairs.append((input_symbol, normalized_guard))
+
+        if isinstance(stack_push, list):
+            push_symbols = DPDA._validate_stack_tokens(stack_push)
+        elif (isinstance(stack_push, tuple) and len(stack_push) == 2 and
+              callable(stack_push[0])):
+            if len(normalized_pairs) != 1:
+                raise TransitionValidationError(
+                    "Callable stack pushes require one transition pair")
+            input_symbol, guard = normalized_pairs[0]
+            push_symbols = DPDA._validate_stack_tokens(
+                stack_push[0](stack_push[1], input_symbol, guard))
+        else:
+            raise TransitionValidationError(
+                "stack_push must be a list or supported Push tuple")
+
+        pending = []
+        for input_symbol, guard in normalized_pairs:
+            key = (input_symbol, guard, target_state.id, tuple(push_symbols))
+            existing = {
+                (transition.symbol, transition.stack_symbol,
+                 transition.target.id, tuple(transition.stack_push))
+                for transitions in source_state.transitions.values()
+                for transition in transitions
+            }
+            existing.update(pending)
+            if key in existing:
+                raise DuplicateTransitionError(
+                    "Exact duplicate NPDA transition")
+            pending.append(key)
+
+        transitions = [
+            PDATransition(input_symbol, source_state, target_state, guard,
+                          list(push_symbols))
+            for input_symbol, guard, _, _ in pending
+        ]
+        for transition in transitions:
+            source_state.transitions.setdefault(transition.symbol, []).append(
+                transition)
+            source_state.used_symbols.add(transition.symbol)
+        self.alphabet.update(
+            transition.symbol for transition in transitions
+            if transition.symbol != "")
+        self.stack_alphabet.update(
+            transition.stack_symbol for transition in transitions
+            if transition.stack_symbol is not None)
+        self.stack_alphabet.update(push_symbols)
 
     def _add_single_transition(self, source: str, target: str, symbol: str,
                                stack_symbol: str, stack_push: Union[List[str], Tuple[Callable[..., any]], Union[int, dict]]
                                , by=By.NAME) -> None:
-        if symbol not in self.alphabet and symbol != "":
-            self.alphabet.add(symbol)
-
-        source_state, target_state = self._get_source_and_target(by, source, target)
-
-        self.stack_alphabet.add(stack_symbol)
-
-        if isinstance(stack_push, list):
-            self.stack_alphabet.update(stack_push)
-
-            transition = PDATransition(symbol, source_state, target_state,
-                                       stack_symbol, stack_push)
-
-        elif isinstance(stack_push[0], Callable):
-            stack_push, repeat = stack_push[0], stack_push[1]
-            stack_push = stack_push(repeat, symbol, stack_symbol)
-
-            self.stack_alphabet.update(stack_push)
-
-            transition = PDATransition(symbol, source_state, target_state,
-                                       stack_symbol, stack_push)
-        else:
-            raise ValueError("Invalid stack_push argument. Must be an empty list or a list of symbols or a Push object")
-
-
-        if symbol not in source_state.transitions:
-            source_state.transitions[symbol] = []
-        source_state.transitions[symbol].append(transition)
-        source_state.used_symbols.add(symbol)
+        self.add_transition(
+            source, target, symbol, stack_symbol, stack_push, by=by)
 
     @staticmethod
     def _apply_stack_operation(stack: List[str],
@@ -609,71 +646,151 @@ class NPDA(Automaton):
 
         return new_stack
 
-    def _get_epsilon_closure(self, state: AutomatonState, stack: List[str]) -> Set[Tuple[AutomatonState, Tuple[str, ...]]]:
-        closure = {(state, tuple(stack))}
-        stack_states_to_process = [(state, stack)]
+    @staticmethod
+    def _validate_configuration_limit(limit):
+        if limit is not None and (isinstance(limit, bool) or
+                                  not isinstance(limit, int) or limit <= 0):
+            raise TransitionValidationError(
+                "max_configurations must be a positive non-bool integer")
+        return limit
 
-        while stack_states_to_process:
-            current_state, current_stack = stack_states_to_process.pop()
+    def _resolve_acceptance_mode(self, acceptance_mode, require_empty_stack):
+        if acceptance_mode is not None:
+            return DPDA._coerce_acceptance_mode(acceptance_mode)
+        if self._acceptance_mode_explicit:
+            return self.acceptance_mode
+        if require_empty_stack is not None:
+            return (AcceptanceMode.FINAL_STATE_AND_EMPTY_STACK
+                    if require_empty_stack else AcceptanceMode.FINAL_STATE)
+        return self.acceptance_mode
 
-            if "" in current_state.transitions:
-                for transition in current_state.transitions[""]:
+    def _stack_is_logically_empty(self, stack):
+        return (not stack or
+                (self.bottom_marker is not None and
+                 list(stack) == [self.bottom_marker]))
+
+    def _configuration_accepts(self, state, input_index, input_length,
+                               stack, mode):
+        if input_index != input_length:
+            return False
+        if mode == AcceptanceMode.FINAL_STATE:
+            return state.is_final
+        if mode == AcceptanceMode.EMPTY_STACK:
+            return self._stack_is_logically_empty(stack)
+        return state.is_final and self._stack_is_logically_empty(stack)
+
+    def process_input(
+            self, simulation_input: str, require_empty_stack=None,
+            acceptance_mode=None, max_configurations=None) -> SimulationResult:
+        self.current_state = self.initial_state
+        self.stack = self.initial_stack.copy()
+        self.current_states = {(self.initial_state, tuple(self.stack))}
+        DPDA._validate_stack_tokens(self.initial_stack)
+        tokens, bookkeeping_key = normalize_finite_input(simulation_input)
+        mode = self._resolve_acceptance_mode(
+            acceptance_mode, require_empty_stack)
+        limit = self._validate_configuration_limit(
+            self.max_configurations if max_configurations is None
+            else max_configurations)
+
+        for token in tokens:
+            if token not in self.alphabet:
+                return self._finish_npda_result(
+                    bookkeeping_key, False, self.initial_state,
+                    tuple(self.initial_stack), 0, "invalid_symbol",
+                    self.current_states)
+
+        start = (self.initial_state, 0, tuple(self.initial_stack), 0)
+        queue = deque([start])
+        visited = {(self.initial_state.id, 0, tuple(self.initial_stack))}
+        terminal = set()
+        cutoff = set()
+        saturated = False
+        max_depth = 0
+        diagnostic_state = self.initial_state
+        diagnostic_stack = tuple(self.initial_stack)
+
+        while queue:
+            state, input_index, stack, depth = queue.popleft()
+            max_depth = max(max_depth, depth)
+            diagnostic_state, diagnostic_stack = state, stack
+            self.current_state = state
+            self.stack = list(stack)
+            self.current_states = {(state, stack)}
+            if self._configuration_accepts(
+                    state, input_index, len(tokens), stack, mode):
+                return self._finish_npda_result(
+                    bookkeeping_key, True, state, stack, depth, "halted",
+                    {(state, stack)})
+
+            candidates = [("", input_index)]
+            if input_index < len(tokens):
+                candidates.append((tokens[input_index], input_index + 1))
+            produced = False
+            for symbol, next_index in candidates:
+                for transition in state.transitions.get(symbol, ()):
                     new_stack = self._apply_stack_operation(
-                        current_stack.copy(),
-                        transition.stack_symbol,
-                        transition.stack_push
-                    )
+                        list(stack), transition.stack_symbol,
+                        transition.stack_push)
+                    if new_stack is None:
+                        continue
+                    produced = True
+                    key = (transition.target.id, next_index,
+                           tuple(new_stack))
+                    if key in visited:
+                        continue
+                    if limit is not None and len(visited) >= limit:
+                        if not saturated:
+                            cutoff.add((state, stack))
+                            cutoff.update(
+                                (queued_state, queued_stack)
+                                for queued_state, _, queued_stack, _ in queue)
+                        saturated = True
+                        continue
+                    visited.add(key)
+                    queue.append((transition.target, next_index,
+                                  tuple(new_stack), depth + 1))
+            if not produced:
+                terminal.add((state, stack))
 
-                    if new_stack is not None:
-                        new_config = (transition.target, tuple(new_stack))
-                        if new_config not in closure:
-                            closure.add(new_config)
-                            stack_states_to_process.append((transition.target, new_stack))
+        if saturated:
+            configurations = cutoff
+            reason = "configuration_limit"
+        else:
+            configurations = terminal
+            reason = "exhausted"
+        if configurations:
+            selected_state, selected_stack = min(
+                configurations,
+                key=lambda config: (config[0].name, repr(config[1])))
+        else:
+            selected_state, selected_stack = (
+                diagnostic_state, diagnostic_stack)
+        return self._finish_npda_result(
+            bookkeeping_key, False, selected_state, selected_stack,
+            max_depth, reason, configurations)
 
-        return closure
-
-    def process_input(self, simulation_input: str, require_empty_stack=None) -> bool:
-        check_empty_stack = (require_empty_stack
-                             if require_empty_stack is not None
-                             else self.require_empty_stack)
-
-        self.current_states = self._get_epsilon_closure(self.initial_state, self.initial_stack.copy())
-
-        for symbol in simulation_input:
-            if symbol not in self.alphabet:
-                return False
-
-            next_states = set()
-
-            for current_state, current_stack in self.current_states:
-                if symbol in current_state.transitions:
-                    for transition in current_state.transitions[symbol]:
-                        new_stack = self._apply_stack_operation(
-                            list(current_stack),
-                            transition.stack_symbol,
-                            transition.stack_push
-                        )
-
-                        if new_stack is not None:
-                            next_states.update(
-                                self._get_epsilon_closure(transition.target, new_stack)
-                            )
-
-            if not next_states:
-                return False
-
-            self.current_states = next_states
-
-        acceptance = any(
-            state.is_final and (not check_empty_stack or len(stack) == 1)
-            for state, stack in self.current_states
+    def _finish_npda_result(
+            self, bookkeeping_key, accepted, selected_state,
+            selected_stack, steps, reason, configurations):
+        self.current_state = selected_state
+        self.stack = list(selected_stack)
+        self.current_states = set(configurations)
+        states = tuple(sorted({state.name for state, _ in configurations}))
+        result = SimulationResult(
+            accepted=accepted,
+            state=None,
+            states=states,
+            stacks=(tuple(selected_stack),),
+            steps=steps,
+            reason=reason,
         )
-
-        self.output[simulation_input] = {
-            "states": [state.name for state, _ in self.current_states],
-            "accepted": acceptance
+        self.output[bookkeeping_key] = {
+            "states": result.states,
+            "accepted": result.accepted,
+            "stack": result.stacks[0],
         }
-        return acceptance
+        return self._publish_result(result)
 
 
 class Turing(Automaton):
