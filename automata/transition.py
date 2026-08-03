@@ -98,10 +98,21 @@ class Push:
     def __init__(self):
         self._stack_push = None
 
+    @staticmethod
+    def _validate_repeat(repeat):
+        if (isinstance(repeat, bool) or not isinstance(repeat, int) or
+                repeat < 0):
+            from automata.errors import TransitionValidationError
+            raise TransitionValidationError(
+                "Push repeat must be a nonnegative non-bool integer")
+        return repeat
+
     def reversed(self, repeat=1)-> Tuple[Callable[..., any], Union[int, dict]]:
+        self._validate_repeat(repeat)
         return self._reversed, repeat
 
     def _reversed(self, repeat, symbols, stack_symbols):
+        repeat = self._validate_repeat(repeat)
         if isinstance(repeat, int):
             self._stack_push = (list(symbols) + list(stack_symbols))[::-1]
             return self._stack_push * repeat
@@ -113,9 +124,11 @@ class Push:
         return self._stack_push
 
     def sequential(self, repeat=1)-> Tuple[Callable[..., any], Union[int, dict]]:
+        self._validate_repeat(repeat)
         return self._sequential, repeat
 
     def _sequential(self, repeat, symbols, stack_symbols):
+        repeat = self._validate_repeat(repeat)
         if isinstance(repeat, int):
             self._stack_push = (list(symbols)+list(stack_symbols))*repeat
             return self._stack_push
@@ -124,9 +137,11 @@ class Push:
         return self._stack_push
 
     def stack_symbol(self, repeat=1)-> Tuple[Callable[..., any], Union[int, dict]]:
+        self._validate_repeat(repeat)
         return self._stack_symbol, repeat
 
     def _stack_symbol(self, repeat, symbols, stack_symbols):
+        repeat = self._validate_repeat(repeat)
         if isinstance(repeat, int):
             self._stack_push = list(stack_symbols)*repeat
             return self._stack_push
@@ -137,9 +152,11 @@ class Push:
         return self._stack_push
 
     def symbol(self, repeat=1)-> Tuple[Callable[..., any], Union[int, dict]]:
+        self._validate_repeat(repeat)
         return self._symbol, repeat
 
     def _symbol(self, repeat, symbols, stack_symbols):
+        repeat = self._validate_repeat(repeat)
         if isinstance(repeat, int):
             self._stack_push = list(symbols)*repeat
             return self._stack_push

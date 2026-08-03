@@ -88,6 +88,29 @@ class TestNFA(unittest.TestCase):
         self.assertEqual(("accept",), result.states)
         self.assertIn(("token",), nfa.output)
 
+    def test_epsilon_exact_duplicate_is_typed_and_atomic(self):
+        nfa = NFA()
+        nfa.add_state("start")
+        nfa.add_state("left")
+        nfa.add_state("right")
+        nfa.add_epsilon_transition("start", "left")
+        transition = nfa.states["start"].transitions[""][0]
+
+        with self.assertRaises(DuplicateTransitionError):
+            nfa.add_epsilon_transition("start", "left")
+
+        self.assertEqual([transition], nfa.states["start"].transitions[""])
+        self.assertEqual(set(), nfa.alphabet)
+        self.assertEqual(set(), nfa.states["start"].used_symbols)
+
+        nfa.add_epsilon_transition("start", "right")
+        self.assertEqual(
+            ["left", "right"],
+            [edge.target.name
+             for edge in nfa.states["start"].transitions[""]])
+        self.assertEqual(set(), nfa.alphabet)
+        self.assertEqual(set(), nfa.states["start"].used_symbols)
+
 
 if __name__ == "__main__":
     unittest.main()

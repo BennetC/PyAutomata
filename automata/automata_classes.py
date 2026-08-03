@@ -103,6 +103,11 @@ class NFA(Automaton):
         """
         source_state, target_state = self._get_source_and_target(by, source, target)
 
+        existing = source_state.transitions.get("", [])
+        if any(transition.target is target_state for transition in existing):
+            raise DuplicateTransitionError(
+                "Exact duplicate NFA epsilon transition")
+
         transition = Transition("", source_state, target_state)
 
         if "" not in source_state.transitions:
@@ -374,8 +379,13 @@ class DPDA(Automaton):
                 raise TransitionValidationError(
                     "Callable stack pushes require one transition pair")
             input_symbol, guard = normalized_pairs[0]
-            push_symbols = self._validate_stack_tokens(
-                stack_push[0](stack_push[1], input_symbol, guard))
+            try:
+                expanded_push = stack_push[0](
+                    stack_push[1], input_symbol, guard)
+            except Exception as error:
+                raise TransitionValidationError(
+                    "Callable DPDA stack push failed") from error
+            push_symbols = self._validate_stack_tokens(expanded_push)
         else:
             raise TransitionValidationError(
                 "stack_push must be a list or supported Push tuple")
@@ -625,8 +635,13 @@ class NPDA(Automaton):
                 raise TransitionValidationError(
                     "Callable stack pushes require one transition pair")
             input_symbol, guard = normalized_pairs[0]
-            push_symbols = DPDA._validate_stack_tokens(
-                stack_push[0](stack_push[1], input_symbol, guard))
+            try:
+                expanded_push = stack_push[0](
+                    stack_push[1], input_symbol, guard)
+            except Exception as error:
+                raise TransitionValidationError(
+                    "Callable NPDA stack push failed") from error
+            push_symbols = DPDA._validate_stack_tokens(expanded_push)
         else:
             raise TransitionValidationError(
                 "stack_push must be a list or supported Push tuple")

@@ -7,7 +7,7 @@ from automata.errors import (
     TransitionValidationError,
 )
 from automata.simulation import AcceptanceMode, SimulationResult
-from automata.transition import MappingType
+from automata.transition import MappingType, Push
 
 
 class TestNPDA(unittest.TestCase):
@@ -281,6 +281,63 @@ class TestNPDA(unittest.TestCase):
         self.assertFalse(result)
         self.assertEqual(2, result.steps)
         self.assertEqual(("two",), result.states)
+
+    def test_callable_push_failures_are_typed_and_atomic(self):
+        npda = NPDA()
+        npda.add_state("start")
+        npda.add_state("target")
+        start = npda.states["start"]
+        alphabet = set(npda.alphabet)
+        stack_alphabet = set(npda.stack_alphabet)
+
+        def explode(repeat, symbol, guard):
+            raise RuntimeError("boom")
+
+        def reserved(repeat, symbol, guard):
+            return [""]
+
+        def unhashable(repeat, symbol, guard):
+            return [[]]
+
+        def non_iterable(repeat, symbol, guard):
+            return 42
+
+        for callback in (explode, reserved, unhashable, non_iterable):
+            with self.subTest(callback=callback.__name__):
+                with self.assertRaises(TransitionValidationError):
+                    npda.add_transition(
+                        "start", "target", "a", "|", (callback, 1))
+                self.assertEqual({}, start.transitions)
+                self.assertEqual(set(), start.used_symbols)
+                self.assertEqual(alphabet, npda.alphabet)
+                self.assertEqual(stack_alphabet, npda.stack_alphabet)
+
+    def test_crafted_private_push_callbacks_revalidate_repeat_atomically(self):
+        npda = NPDA()
+        npda.add_state("start")
+        npda.add_state("target")
+        start = npda.states["start"]
+        push = Push()
+        stack_alphabet = set(npda.stack_alphabet)
+
+        for callback in (
+                push._reversed, push._sequential,
+                push._stack_symbol, push._symbol):
+            for invalid in (True, -1, {}, "2", 1.5, None):
+                with self.subTest(
+                        callback=callback.__name__, invalid=invalid):
+                    with self.assertRaises(TransitionValidationError):
+                        npda.add_transition(
+                            "start", "target", "a", "|",
+                            (callback, invalid))
+                    self.assertEqual({}, start.transitions)
+                    self.assertEqual(set(), start.used_symbols)
+                    self.assertEqual(set(), npda.alphabet)
+                    self.assertEqual(stack_alphabet, npda.stack_alphabet)
+
+        npda.add_transition(
+            "start", "target", "a", "|", (push._symbol, 0))
+        self.assertEqual([], start.transitions["a"][0].stack_push)
 
 
 if __name__ == "__main__":

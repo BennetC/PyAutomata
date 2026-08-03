@@ -7,7 +7,7 @@ from automata.errors import (
     TransitionValidationError,
 )
 from automata.simulation import AcceptanceMode, SimulationResult
-from automata.transition import MappingType
+from automata.transition import MappingType, Push
 
 
 class TestDPDA(unittest.TestCase):
@@ -18,6 +18,83 @@ class TestDPDA(unittest.TestCase):
         dpda.add_state("accept", is_final=True)
         dpda.add_transition("start", "accept", "a", "|", [])
         return dpda
+
+    def test_push_repeat_builders_validate_eagerly_and_preserve_behavior(self):
+        builders = (
+            ("reversed", ["Z", "a", "Z", "a"]),
+            ("sequential", ["a", "Z", "a", "Z"]),
+            ("stack_symbol", ["Z", "Z"]),
+            ("symbol", ["a", "a"]),
+        )
+        for builder_name, expected in builders:
+            with self.subTest(builder=builder_name):
+                push = Push()
+                callback, repeat = getattr(push, builder_name)(2)
+                self.assertEqual(expected, callback(repeat, "a", "Z"))
+                zero_callback, zero = getattr(push, builder_name)(0)
+                self.assertEqual([], zero_callback(zero, "a", "Z"))
+                for invalid in (-1, True, 1.5, "2", None):
+                    with self.subTest(
+                            builder=builder_name, invalid=invalid):
+                        with self.assertRaises(TransitionValidationError):
+                            getattr(push, builder_name)(invalid)
+
+    def test_callable_push_failures_are_typed_and_atomic(self):
+        dpda = DPDA()
+        dpda.add_state("start")
+        dpda.add_state("target")
+        start = dpda.states["start"]
+        alphabet = set(dpda.alphabet)
+        stack_alphabet = set(dpda.stack_alphabet)
+
+        def explode(repeat, symbol, guard):
+            raise RuntimeError("boom")
+
+        def reserved(repeat, symbol, guard):
+            return [None]
+
+        def unhashable(repeat, symbol, guard):
+            return [[]]
+
+        def non_iterable(repeat, symbol, guard):
+            return 42
+
+        for callback in (explode, reserved, unhashable, non_iterable):
+            with self.subTest(callback=callback.__name__):
+                with self.assertRaises(TransitionValidationError):
+                    dpda.add_transition(
+                        "start", "target", "a", "|", (callback, 1))
+                self.assertEqual({}, start.transitions)
+                self.assertEqual(set(), start.used_symbols)
+                self.assertEqual(alphabet, dpda.alphabet)
+                self.assertEqual(stack_alphabet, dpda.stack_alphabet)
+
+    def test_crafted_private_push_callbacks_revalidate_repeat_atomically(self):
+        dpda = DPDA()
+        dpda.add_state("start")
+        dpda.add_state("target")
+        start = dpda.states["start"]
+        push = Push()
+        stack_alphabet = set(dpda.stack_alphabet)
+
+        for callback in (
+                push._reversed, push._sequential,
+                push._stack_symbol, push._symbol):
+            for invalid in (True, -1, {}, "2", 1.5, None):
+                with self.subTest(
+                        callback=callback.__name__, invalid=invalid):
+                    with self.assertRaises(TransitionValidationError):
+                        dpda.add_transition(
+                            "start", "target", "a", "|",
+                            (callback, invalid))
+                    self.assertEqual({}, start.transitions)
+                    self.assertEqual(set(), start.used_symbols)
+                    self.assertEqual(set(), dpda.alphabet)
+                    self.assertEqual(stack_alphabet, dpda.stack_alphabet)
+
+        dpda.add_transition(
+            "start", "target", "a", "|", (push._symbol, 0))
+        self.assertEqual([], start.transitions[("a", "|")].stack_push)
 
     def test_repeated_runs_return_fresh_immutable_results(self):
         dpda = self._single_symbol_dpda()
