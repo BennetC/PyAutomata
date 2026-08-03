@@ -75,6 +75,19 @@ class MultiStackPDATransition(Transition):
         })
 
 
+@dataclass
+class MultiTapeTuringTransition(Transition):
+    """A transition whose read, write, and move vectors are immutable."""
+
+    def __init__(self, source, target, tape_symbols, tape_writes, moves,
+                 x=0, y=0):
+        tape_symbols = tuple(tape_symbols)
+        super().__init__(tape_symbols, source, target, x, y)
+        self.tape_symbols = tape_symbols
+        self.tape_writes = tuple(tape_writes)
+        self.moves = tuple(moves)
+
+
 
 class Push:
     """

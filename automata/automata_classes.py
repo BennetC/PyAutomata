@@ -28,6 +28,7 @@ from automata.state import By, State, AutomatonState
 from automata.transition import (
     MappingType,
     MultiStackPDATransition,
+    MultiTapeTuringTransition,
     PDATransition,
     Transition,
     TuringTransition,
@@ -1395,8 +1396,135 @@ class MultiStackPDA(Automaton):
         return self._publish_result(result)
 
 class MultiTapeTuring(Automaton):
-    def __init__(self, name='Multi-Tape Turing Machine', description='', blank_symbol='|'):
+    def __init__(
+            self, name='Multi-Tape Turing Machine', description='',
+            blank_symbol='|', *, tape_amount=2):
         super().__init__(name, description, 'Multi-Tape Turing')
-        self.tapes = []
-        self.head_positions = [1]
-        self.blank_symbol = blank_symbol
+        if (isinstance(tape_amount, bool) or
+                not isinstance(tape_amount, int) or tape_amount <= 0):
+            raise TransitionValidationError(
+                "tape_amount must be a positive non-bool integer")
+        self.blank_symbol = Turing._validate_tape_token(
+            blank_symbol, "blank symbol")
+        self.tape_amount = tape_amount
+        self.tapes = [
+            [self.blank_symbol, self.blank_symbol]
+            for _ in range(tape_amount)]
+        self.head_positions = [1 for _ in range(tape_amount)]
+        self.stack_alphabet = {self.blank_symbol}
+
+    def _materialize_tape_vector(self, value, field_name):
+        if isinstance(value, (str, bytes)):
+            raise TransitionValidationError(
+                f"{field_name} must be a vector, not a bare string")
+        try:
+            vector = tuple(value)
+        except TypeError as error:
+            raise TransitionValidationError(
+                f"{field_name} must be iterable") from error
+        if len(vector) != self.tape_amount:
+            raise TransitionValidationError(
+                f"{field_name} must contain exactly {self.tape_amount} items")
+        return vector
+
+    def add_transition(
+            self, source, target, tape_symbols, tape_writes, moves,
+            by=By.NAME, x=0, y=0):
+        source_state, target_state = self._get_source_and_target(
+            by, source, target)
+        reads = self._materialize_tape_vector(
+            tape_symbols, "tape_symbols")
+        writes = self._materialize_tape_vector(
+            tape_writes, "tape_writes")
+        move_vector = self._materialize_tape_vector(moves, "moves")
+        reads = tuple(
+            Turing._validate_tape_token(token, "tape read symbol")
+            for token in reads)
+        writes = tuple(
+            Turing._validate_tape_token(token, "tape write symbol")
+            for token in writes)
+        for move in move_vector:
+            if move not in ("L", "R", "N"):
+                raise TransitionValidationError(
+                    "Turing moves must be 'L', 'R', or 'N'")
+        for coordinate_name, coordinate in (("x", x), ("y", y)):
+            if (not isinstance(coordinate, Real) or
+                    isinstance(coordinate, bool) or
+                    not math.isfinite(coordinate)):
+                raise TransitionValidationError(
+                    f"Transition {coordinate_name} must be a finite number")
+        if reads in source_state.transitions:
+            raise DuplicateTransitionError(
+                f"Duplicate multi-tape read vector: {reads!r}")
+
+        transition = MultiTapeTuringTransition(
+            source_state, target_state, reads, writes, move_vector,
+            x=x, y=y)
+        source_state.transitions[reads] = transition
+        source_state.used_symbols.add(reads)
+        self.stack_alphabet.update(reads)
+        self.stack_alphabet.update(writes)
+
+    def process_input(
+            self, simulation_input, max_iterations=1000,
+            return_steps=False):
+        self.current_state = self.initial_state
+        self.tapes = [
+            [self.blank_symbol, self.blank_symbol]
+            for _ in range(self.tape_amount)]
+        self.head_positions = [1 for _ in range(self.tape_amount)]
+        tokens, bookkeeping_key = normalize_finite_input(simulation_input)
+        Turing._validate_max_iterations(max_iterations)
+        if any(token is None for token in tokens):
+            raise InputValidationError(
+                "None is not a valid runtime tape token")
+        self.tapes[0] = [self.blank_symbol, *tokens, self.blank_symbol]
+
+        steps = 0
+        while True:
+            if self.current_state.is_final:
+                return self._finish_multitape_result(
+                    bookkeeping_key, True, steps, "halted")
+            read_vector = tuple(
+                tape[head] for tape, head
+                in zip(self.tapes, self.head_positions))
+            transition = self.current_state.transitions.get(read_vector)
+            if transition is None:
+                return self._finish_multitape_result(
+                    bookkeeping_key, False, steps, "missing_transition")
+            if steps >= max_iterations:
+                return self._finish_multitape_result(
+                    bookkeeping_key, False, steps, "max_iterations")
+
+            for index, write in enumerate(transition.tape_writes):
+                self.tapes[index][self.head_positions[index]] = write
+            for index, move in enumerate(transition.moves):
+                if move == "L":
+                    self.head_positions[index] -= 1
+                elif move == "R":
+                    self.head_positions[index] += 1
+                if self.head_positions[index] < 0:
+                    self.tapes[index].insert(0, self.blank_symbol)
+                    self.head_positions[index] = 0
+                elif self.head_positions[index] >= len(self.tapes[index]):
+                    self.tapes[index].append(self.blank_symbol)
+            self.current_state = transition.target
+            steps += 1
+
+    def _finish_multitape_result(
+            self, bookkeeping_key, accepted, steps, reason):
+        result = SimulationResult(
+            accepted=accepted,
+            state=self.current_state.name,
+            tapes=tuple(tuple(tape) for tape in self.tapes),
+            head_positions=tuple(self.head_positions),
+            steps=steps,
+            reason=reason,
+        )
+        self.output[bookkeeping_key] = {
+            "state": result.state,
+            "accepted": result.accepted,
+            "tapes": result.tapes,
+            "head_positions": result.head_positions,
+        }
+        return self._publish_result(result)
