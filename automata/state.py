@@ -1,7 +1,20 @@
 import random
 
+from automata.errors import InvalidStateError
+
+
+def validate_state_identity(name, state_id):
+    if not isinstance(name, str) or name == "":
+        raise InvalidStateError("State name must be a non-empty string")
+    valid_integer_id = isinstance(state_id, int) and not isinstance(state_id, bool)
+    valid_string_id = isinstance(state_id, str) and state_id != ""
+    if not (valid_integer_id or valid_string_id):
+        raise InvalidStateError(
+            "State ID must be a non-boolean integer or non-empty string")
+
 class State:
     def __init__(self, name, state_id):
+        validate_state_identity(name, state_id)
         self.name = name
         self.id = state_id
         self.transitions = {}

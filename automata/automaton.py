@@ -1,9 +1,30 @@
-from automata.state import By, State, AutomatonState, MooreState
+import math
+from numbers import Real
+
+from automata.errors import (
+    DuplicateTransitionError,
+    DuplicateStateError,
+    InvalidSelectorError,
+    StateNotFoundError,
+    TransitionValidationError,
+    UnsupportedOperationError,
+)
+from automata.state import (
+    By,
+    State,
+    AutomatonState,
+    MooreState,
+    validate_state_identity,
+)
+from automata.simulation import SimulationResult, normalize_finite_input
 from automata.transition import Transition, MealyTransition
 
 
 class Automaton:
     def __init__(self, name, description, automaton_type, allow_partial=False):
+        if not isinstance(allow_partial, bool):
+            raise TransitionValidationError(
+                "allow_partial must be exactly bool")
         self.type = automaton_type
         self.name = name
         self.description = description
@@ -17,54 +38,110 @@ class Automaton:
         self.inputs = []
         self.deterministic = True
         self.output = {}
+        self.last_result = None
+        self.simulation_result = None
 
-        if self.type not in ["DPDA", "NPDA", "Turing"]:
+        if self.type not in [
+                "DPDA", "NPDA", "MSPDA", "Turing",
+                "Multi-Tape Turing"]:
             self.add_transition = self._add_transition
 
-    def process_input(self, simulation_input):
-        print(f"Processing input '{simulation_input}' on automaton '{self.name}'")
-        if self.type not in ["MOORE", "MEALY"]:
-            self.output[simulation_input] = {}
-            self.output[simulation_input]["output"] = ""
-        else:
-            self.output[simulation_input] = {}
-            self.output[simulation_input]["output"] = []
+    def _publish_result(self, result):
+        self.last_result = result
+        self.simulation_result = {
+            field: getattr(result, field)
+            for field in result.__dataclass_fields__
+        }
+        return result
 
-        for symbol in simulation_input:
-            if self.type == "MOORE":
-                if self.current_state.output:
-                    self.output[simulation_input]["output"].append(self.current_state.output)
+    def process_input(self, simulation_input):
+        self._require_initial_state()
+        self.current_state = self.initial_state
+        tokens, bookkeeping_key = normalize_finite_input(simulation_input)
+        output = []
+        steps = 0
+
+        if self.type == "MOORE":
+            output.append(self.current_state.output)
+
+        for symbol in tokens:
             if symbol not in self.alphabet:
-                return False
+                return self._finish_finite_result(
+                    bookkeeping_key, False, output, steps, "invalid_symbol",
+                    tokens)
             transition = self.current_state.transitions.get(symbol)
-            if self.type == "MEALY":
-                if transition.output:
-                    self.output[simulation_input]["output"].append(transition.output)
             if not transition:
-                return False
+                return self._finish_finite_result(
+                    bookkeeping_key, False, output, steps,
+                    "missing_transition", tokens)
+            if self.type == "MEALY":
+                output.append(transition.output)
             self.current_state = transition.target
+            steps += 1
+            if self.type == "MOORE":
+                output.append(self.current_state.output)
 
         if self.type == 'DFA':
-            self.output[simulation_input] = {
-                "state": self.current_state.name,
-                "accepted": self.current_state.is_final
+            accepted = self.current_state.is_final
+        else:
+            accepted = True
+        return self._finish_finite_result(
+            bookkeeping_key, accepted, output, steps, "halted", tokens)
+
+    def _finish_finite_result(
+            self, bookkeeping_key, accepted, output, steps, reason, tokens):
+        result = SimulationResult(
+            accepted=accepted,
+            halt_reason=reason,
+            final_states=(self.current_state.name,),
+            input_tokens=tokens,
+            consumed=steps,
+            output=(tuple(output) if self.type in {"MOORE", "MEALY"}
+                    else ()),
+            steps=steps,
+        )
+        if self.type == "DFA":
+            self.output[bookkeeping_key] = {
+                "state": result.final_states[0],
+                "accepted": result.accepted,
             }
-            return self.current_state.is_final
-        elif self.type == "MOORE":
-            self.output[simulation_input]["state"] = self.current_state.name
-            return self.current_state.name, self.current_state.output if self.current_state.output is not None else None
-        elif self.type == "MEALY":
-            self.output[simulation_input] = self.current_state.name
-            return self.current_state.name
+        else:
+            self.output[bookkeeping_key] = {
+                "output": list(result.output),
+                "state": result.final_states[0],
+            }
+        return self._publish_result(result)
 
     def add_state(self, name, state_id=None, is_final=False, output=None):
+        if not isinstance(is_final, bool):
+            raise TransitionValidationError(
+                "is_final must be exactly bool")
+        if self.type == "MOORE":
+            try:
+                hash(output)
+            except TypeError as error:
+                raise TransitionValidationError(
+                    f"Moore output must be hashable: {output!r}") from error
         if state_id is None:
-            state_id = len(self.states) + 1
+            used_integer_ids = {
+                state.id for state in self.states.values()
+                if isinstance(state.id, int) and not isinstance(state.id, bool)
+            }
+            state_id = 1
+            while state_id in used_integer_ids:
+                state_id += 1
+        validate_state_identity(name, state_id)
+        if name in self.states:
+            raise DuplicateStateError(f"Duplicate state name: {name!r}")
+        if any(state.id == state_id for state in self.states.values()):
+            raise DuplicateStateError(f"Duplicate state ID: {state_id!r}")
         if self.type == "MOORE":
             if output not in self.stack_alphabet:
                 self.stack_alphabet.add(output)
             state = MooreState(name, state_id, output)
-        elif self.type in ["DFA", "NFA", "NPDA", "DPDA", "Turing"]:
+        elif self.type in [
+                "DFA", "NFA", "NPDA", "DPDA", "MSPDA", "Turing",
+                "Multi-Tape Turing"]:
             state = AutomatonState(name, state_id, is_final)
         else:
             state = State(name, state_id)
@@ -74,95 +151,135 @@ class Automaton:
             self.initial_state = state
             self.current_state = state
 
-    def _get_source_and_target(self, by, source, target):
-        if by == By.NAME:
-            source_state = self.states[source]
-            target_state = self.states[target]
-        elif by == By.ID:
-            source_state = next(state for state in self.states.values() if state.id == source)
-            target_state = next(state for state in self.states.values() if state.id == target)
-        else:
-            raise ValueError("Invalid value for 'by' parameter")
+    def _require_initial_state(self):
+        if self.initial_state is None:
+            self.current_state = None
+            if self.type in {"NFA", "NPDA"}:
+                self.current_states = set()
+            if self.type in {"DPDA", "NPDA"}:
+                self.stack = list(self._configured_initial_stack)
+            if self.type == "MSPDA":
+                self.stacks = [
+                    list(stack) for stack in self._configured_initial_stacks]
+            if self.type == "Turing":
+                self.tape = [self.blank_symbol, self.blank_symbol]
+                self.head_position = 1
+            if self.type == "Multi-Tape Turing":
+                self.tapes = [
+                    [self.blank_symbol, self.blank_symbol]
+                    for _ in range(self.tape_amount)]
+                self.head_positions = [1 for _ in range(self.tape_amount)]
+            raise StateNotFoundError("Initial state is not configured")
 
-        return source_state, target_state
+    @staticmethod
+    def _validate_bool(value, field_name):
+        if not isinstance(value, bool):
+            raise TransitionValidationError(
+                f"{field_name} must be exactly bool")
+        return value
+
+    @staticmethod
+    def _validate_optional_bool(value, field_name):
+        if value is not None and not isinstance(value, bool):
+            raise TransitionValidationError(
+                f"{field_name} must be exactly bool or None")
+        return value
+
+    def _get_source_and_target(self, by, source, target):
+        return self._get_state(source, by), self._get_state(target, by)
+
+    def _get_state(self, identifier, by):
+        if by == By.NAME:
+            for state in self.states.values():
+                if state.name == identifier:
+                    return state
+            raise StateNotFoundError(
+                f"State not found by name: {identifier!r}")
+        if by == By.ID:
+            for state in self.states.values():
+                if state.id == identifier:
+                    return state
+            raise StateNotFoundError(
+                f"State not found by ID: {identifier!r}")
+        raise InvalidSelectorError(f"Invalid state selector: {by!r}")
 
     def _add_transition(self, source, target, symbols, output=None, x=0, y=0, by=By.NAME):
-        if isinstance(symbols, list):
-            for symbol in symbols:
-                if symbol not in self.alphabet:
-                    self.alphabet.add(symbol)
+        source_state, target_state = self._get_source_and_target(
+            by, source, target)
+        symbol_batch = list(symbols) if isinstance(symbols, list) else [symbols]
+        if not symbol_batch:
+            raise TransitionValidationError(
+                "Transition symbol batch must not be empty")
+        for symbol in symbol_batch:
+            try:
+                hash(symbol)
+            except TypeError as error:
+                raise TransitionValidationError(
+                    f"Transition symbol must be hashable: {symbol!r}") from error
+            if symbol == "":
+                raise TransitionValidationError(
+                    "Empty transition symbols require the NFA epsilon API")
+        for coordinate_name, coordinate in (("x", x), ("y", y)):
+            if (not isinstance(coordinate, Real) or
+                    isinstance(coordinate, bool) or
+                    not math.isfinite(coordinate)):
+                raise TransitionValidationError(
+                    f"Transition {coordinate_name} must be a finite number")
+        if self.type == "MEALY":
+            try:
+                hash(output)
+            except TypeError as error:
+                raise TransitionValidationError(
+                    f"Mealy output must be hashable: {output!r}") from error
 
-            source_state, target_state = self._get_source_and_target(by, source, target)
-
-            for symbol in symbols:
-                if self.type == "MEALY":
-                    if output not in self.stack_alphabet:
-                        self.stack_alphabet.add(output)
-                    transition = MealyTransition(
-                        symbol=symbol,
-                        source=source_state,
-                        target=target_state,
-                        output=output,
-                        x=x, y=y
-                    )
-                else:
-                    transition = Transition(
-                        symbol=symbol,
-                        source=source_state,
-                        target=target_state,
-                        x=x, y=y
-                    )
-
-                # For NFAs, store multiple transitions per symbol
-                if self.type == "NFA":
-                    if symbol not in source_state.transitions:
-                        source_state.transitions[symbol] = []
-                    source_state.transitions[symbol].append(transition)
-                else:
-                    # For DFAs and other types, keep the original behavior
-                    if symbol in source_state.transitions:
-                        raise ValueError(f"Duplicate transition found for symbol '{symbol}'")
-                    source_state.transitions[symbol] = transition
-
-                source_state.used_symbols.add(symbol)
-
-        else:
-            if symbols not in self.alphabet:    
-                self.alphabet.add(symbols)
-
-            source_state, target_state = self._get_source_and_target(by, source, target)
-
-            if self.type == "MEALY":
-                if output not in self.stack_alphabet:
-                    self.stack_alphabet.add(output)
-                transition = MealyTransition(symbols, source_state, target_state, output)
-            else:
-                transition = Transition(symbols, source_state, target_state)
-
-            # For NFAs, store multiple transitions
+        pending_keys = set()
+        for symbol in symbol_batch:
             if self.type == "NFA":
-                if symbols not in source_state.transitions:
-                    source_state.transitions[symbols] = []
-                source_state.transitions[symbols].append(transition)
+                key = (symbol, target_state.id)
+                existing = source_state.transitions.get(symbol, [])
+                if not isinstance(existing, list):
+                    existing = [existing]
+                duplicate = any(
+                    transition.target is target_state for transition in existing)
             else:
-                # For DFAs and other types, keep original behavior
-                if symbols in source_state.transitions:
-                    raise ValueError(f"Duplicate transition found for symbol '{symbols}'")
-                source_state.transitions[symbols] = transition
+                key = symbol
+                duplicate = symbol in source_state.transitions
+            if duplicate or key in pending_keys:
+                raise DuplicateTransitionError(
+                    f"Duplicate transition for symbol {symbol!r}")
+            pending_keys.add(key)
 
-            source_state.used_symbols.add(symbols)
+        transitions = []
+        for symbol in symbol_batch:
+            if self.type == "MEALY":
+                transition = MealyTransition(
+                    symbol, source_state, target_state, output, x=x, y=y)
+            else:
+                transition = Transition(
+                    symbol, source_state, target_state, x=x, y=y)
+            transitions.append((symbol, transition))
+
+        self.alphabet.update(symbol_batch)
+        if self.type == "MEALY":
+            self.stack_alphabet.add(output)
+        for symbol, transition in transitions:
+            if self.type == "NFA":
+                source_state.transitions.setdefault(symbol, []).append(transition)
+            else:
+                source_state.transitions[symbol] = transition
+            source_state.used_symbols.add(symbol)
 
     def add_input(self, simulation_input):
         self.inputs.append(simulation_input)
 
     def set_initial_state(self, identifier, by=By.NAME):
-        if by == By.NAME:
-            self.initial_state = self.states[identifier]
-        elif by == By.ID:
-            self.initial_state = next(state for state in self.states.values() if state.id == identifier)
+        self.initial_state = self._get_state(identifier, by)
         self.current_state = self.initial_state
 
     def check_automaton(self):
+        if self.allow_partial:
+            return True
+
         incomplete_states = {}
         for state in self.states.values():
             missing = self.alphabet - state.used_symbols
@@ -175,14 +292,32 @@ class Automaton:
                 for state, missing_symbols in incomplete_states.items()
             ]
             error_message = "\n".join(formatted_states)
-            raise ValueError(f"Automaton is incomplete:\n{error_message}")
+            raise TransitionValidationError(
+                f"Automaton is incomplete:\n{error_message}")
         return True
 
     def auto_complete(self):
-        if self.type == "NFA":
-            return
-        for state in self.states.values():
-            missing = self.alphabet - state.used_symbols
-            if missing:
-                pass
-        # Logic for completing transitions would go here
+        if self.type != "DFA":
+            raise UnsupportedOperationError(
+                f"auto_complete is not supported for {self.type}")
+
+        missing_edges = [
+            (state.name, symbol)
+            for state in self.states.values()
+            for symbol in self.alphabet - state.used_symbols
+        ]
+        if not missing_edges:
+            return self
+
+        trap_name = "__trap__"
+        suffix = 1
+        while trap_name in self.states:
+            trap_name = f"__trap__{suffix}"
+            suffix += 1
+
+        self.add_state(trap_name, is_final=False)
+        for state_name, symbol in missing_edges:
+            self.add_transition(state_name, trap_name, symbol)
+        for symbol in self.alphabet:
+            self.add_transition(trap_name, trap_name, symbol)
+        return self

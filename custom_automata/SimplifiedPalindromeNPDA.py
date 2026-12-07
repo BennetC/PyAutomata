@@ -1,9 +1,8 @@
 from automata.automata_classes import NPDA
-from automata.transition import Push, MappingType
+from automata.transition import Push
 
 # Initialize NPDA
 NPDA = NPDA("PalindromeNKA", "Checks if input string is case-sensitive palindrome")
-push = Push()
 
 # Define alphabet with both lowercase and uppercase letters
 x = {"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w",
@@ -21,11 +20,16 @@ NPDA.add_state("q1", "2", False, "")
 NPDA.add_state("q2", "3", True, "")
 
 # Add transitions for all characters
-NPDA.add_transition("q0", "q0", list(x), "|", push.sequential(1))
-NPDA.add_transition("q0", "q0", list(x), list(x), push.sequential(1), mapping_type=MappingType.ALL_TO_ALL)
-NPDA.add_transition("q0", "q1", "", list(x), push.stack_symbol(1))
-NPDA.add_transition("q0", "q1", "", list(x), [])
+for symbol in x:
+    NPDA.add_transition("q0", "q0", symbol, "|", Push.sequential(1))
+    for guard in x:
+        NPDA.add_transition(
+            "q0", "q0", symbol, guard, Push.sequential(1))
+for guard in x:
+    NPDA.add_transition("q0", "q1", "", guard, Push.stack_symbol(1))
+for guard in x:
+    NPDA.add_transition("q0", "q1", "", guard, [])
 NPDA.add_transition("q1", "q1", list(x), list(x), [])
-NPDA.add_transition("q1", "q2", "", "|", push.stack_symbol(1))
+NPDA.add_transition("q1", "q2", "", "|", Push.stack_symbol(1))
 
 print(NPDA.process_input("RelieffeileS"))  # Should print True

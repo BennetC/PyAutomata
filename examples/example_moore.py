@@ -1,32 +1,24 @@
-from automata.automata_classes import MOORE
+"""Moore example: report parity after the initial state and every token."""
 
-# Create a Moore machine
-moore = MOORE('Even number of ones', 'Checks if there is an even number of ones in the input')
+from automata import MOORE
 
-# Define the alphabet
-moore.alphabet = {'0', '1'}
 
-# Define the output alphabet
-moore.stack_alphabet = {'even', 'odd'}
+def build_automaton():
+    machine = MOORE("Parity outputs")
+    machine.add_state("even", output="even")
+    machine.add_state("odd", output="odd")
+    machine.add_transition("even", "even", "0")
+    machine.add_transition("even", "odd", "1")
+    machine.add_transition("odd", "odd", "0")
+    machine.add_transition("odd", "even", "1")
+    return machine
 
-# Add states to the Moore machine
-# Adding outputs that are not yet in the stack alphabet will add them to the stack alphabet
-moore.add_state('S_even', output='even')
-moore.add_state('S_odd', output='odd')
 
-# Add transitions to the Moore machine
-moore.add_transition('S_even', 'S_even', '0')
-moore.add_transition('S_even', 'S_odd', '1')
-moore.add_transition('S_odd', 'S_odd', '0')
-moore.add_transition('S_odd', 'S_even', '1')
+def main():
+    value = "1010101"
+    result = build_automaton().process_input(value)
+    print(f"MOORE {value}: {','.join(result.output)}")
 
-# Set the initial state of the Moore machine
-moore.set_initial_state('S_even')
 
-# Define input
-input_string = '1010101'
-
-# Process input
-result = moore.process_input(input_string)
-
-print(result)
+if __name__ == "__main__":
+    main()

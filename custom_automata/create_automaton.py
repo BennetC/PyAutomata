@@ -1,7 +1,9 @@
-from automata.serialize.serialize_flaci import flaci_to_python
+from automata.serialize import load_from_flaci
 
 
 if __name__ == "__main__":
-    flaci_to_python(r"C:\Users\benne\Downloads\Max-Magnor_Automaton_Palindrome.json", "DPDA_Palindrome")
+    automaton = load_from_flaci(
+        r"C:\Users\benne\Downloads\Max-Magnor_Automaton_Palindrome.json")
+    print(automaton)
 
 

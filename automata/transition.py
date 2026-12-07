@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from enum import Enum
+from types import MappingProxyType
 from typing import List, Union, Callable, Tuple, Dict
 
 from automata.state import State
@@ -68,6 +69,23 @@ class MultiStackPDATransition(Transition):
             y: Y coordinate for visualization (optional)
         """
         super().__init__(symbol, source, target, x, y)
+        self.stack_operations = MappingProxyType({
+            index: (guard, tuple(push))
+            for index, (guard, push) in sorted(stack_operations.items())
+        })
+
+
+@dataclass
+class MultiTapeTuringTransition(Transition):
+    """A transition whose read, write, and move vectors are immutable."""
+
+    def __init__(self, source, target, tape_symbols, tape_writes, moves,
+                 x=0, y=0):
+        tape_symbols = tuple(tape_symbols)
+        super().__init__(tape_symbols, source, target, x, y)
+        self.tape_symbols = tape_symbols
+        self.tape_writes = tuple(tape_writes)
+        self.moves = tuple(moves)
 
 
 
@@ -77,62 +95,66 @@ class Push:
     Makes more complex push operations easier to handle and create
     """
 
-    def __init__(self):
-        self._stack_push = None
+    @staticmethod
+    def _validate_repeat(repeat):
+        if type(repeat) is not int or repeat < 0:
+            from automata.errors import TransitionValidationError
+            raise TransitionValidationError(
+                "Push repeat must be a nonnegative non-bool integer")
+        return repeat
 
-    def reversed(self, repeat=1)-> Tuple[Callable[..., any], Union[int, dict]]:
-        return self._reversed, repeat
+    @staticmethod
+    def _tokens(value, omit_none=False):
+        if omit_none and value is None:
+            return []
+        if isinstance(value, (list, tuple)):
+            return list(value)
+        return [value]
 
-    def _reversed(self, repeat, symbols, stack_symbols):
-        if isinstance(repeat, int):
-            self._stack_push = (list(symbols) + list(stack_symbols))[::-1]
-            return self._stack_push * repeat
-        elif isinstance(repeat, dict):
-            pass # dict functionality not implemented yet
-        else:
-            raise ValueError("Invalid value for 'repeat' parameter. Expected int or dict.")
+    @staticmethod
+    def reversed(repeat=1) -> Tuple[Callable[..., any], int]:
+        Push._validate_repeat(repeat)
+        return Push._reversed, repeat
 
-        return self._stack_push
+    @staticmethod
+    def _reversed(repeat, symbols, stack_symbols):
+        repeat = Push._validate_repeat(repeat)
+        values = (Push._tokens(symbols) +
+                  Push._tokens(stack_symbols, omit_none=True))
+        return list(reversed(values)) * repeat
 
-    def sequential(self, repeat=1)-> Tuple[Callable[..., any], Union[int, dict]]:
-        return self._sequential, repeat
+    @staticmethod
+    def sequential(repeat=1) -> Tuple[Callable[..., any], int]:
+        Push._validate_repeat(repeat)
+        return Push._sequential, repeat
 
-    def _sequential(self, repeat, symbols, stack_symbols):
-        if isinstance(repeat, int):
-            self._stack_push = (list(symbols)+list(stack_symbols))*repeat
-            return self._stack_push
-        elif isinstance(repeat, dict):
-            pass # dict functionality not implemented yet
-        return self._stack_push
+    @staticmethod
+    def _sequential(repeat, symbols, stack_symbols):
+        repeat = Push._validate_repeat(repeat)
+        return (Push._tokens(symbols) +
+                Push._tokens(stack_symbols, omit_none=True)) * repeat
 
-    def stack_symbol(self, repeat=1)-> Tuple[Callable[..., any], Union[int, dict]]:
-        return self._stack_symbol, repeat
+    @staticmethod
+    def stack_symbol(repeat=1) -> Tuple[Callable[..., any], int]:
+        Push._validate_repeat(repeat)
+        return Push._stack_symbol, repeat
 
-    def _stack_symbol(self, repeat, symbols, stack_symbols):
-        if isinstance(repeat, int):
-            self._stack_push = list(stack_symbols)*repeat
-            return self._stack_push
-        elif isinstance(repeat, dict):
-            pass # dict functionality not implemented yet
-        else:
-            raise ValueError("Invalid value for 'repeat' parameter. Expected int or dict.")
-        return self._stack_push
+    @staticmethod
+    def _stack_symbol(repeat, symbols, stack_symbols):
+        repeat = Push._validate_repeat(repeat)
+        return Push._tokens(stack_symbols, omit_none=True) * repeat
 
-    def symbol(self, repeat=1)-> Tuple[Callable[..., any], Union[int, dict]]:
-        return self._symbol, repeat
+    @staticmethod
+    def symbol(repeat=1) -> Tuple[Callable[..., any], int]:
+        Push._validate_repeat(repeat)
+        return Push._symbol, repeat
 
-    def _symbol(self, repeat, symbols, stack_symbols):
-        if isinstance(repeat, int):
-            self._stack_push = list(symbols)*repeat
-            return self._stack_push
-        elif isinstance(repeat, dict):
-            pass # dict functionality not implemented yet
-        else:
-            raise ValueError("Invalid value for 'repeat' parameter. Expected int or dict.")
-        return self._stack_push
+    @staticmethod
+    def _symbol(repeat, symbols, stack_symbols):
+        repeat = Push._validate_repeat(repeat)
+        return Push._tokens(symbols) * repeat
 
 
 class MappingType(Enum):
     ALL_TO_ALL = "all_to_all"
     ONE_TO_ONE = "one_to_one"
-    CUSTOM = "custom"  # For future extension if you want more control
