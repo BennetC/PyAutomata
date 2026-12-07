@@ -412,8 +412,8 @@ class TestFlaciSerialization(unittest.TestCase):
             inline = json.dumps(payload)
             with self.assertRaises(FlaciValidationError) as raised:
                 load_from_flaci(inline)
-            self.assertIsNotNone(raised.exception.__cause__)
-            self.assertFalse((root / inline).exists())
+            self.assertIsInstance(raised.exception.__cause__, OSError)
+            self.assertEqual({plain, bom}, set(root.iterdir()))
 
     def test_load_rejects_broken_mapping_pathlike_bytes_and_scalars_exactly(self):
         class BrokenMapping(Mapping):
